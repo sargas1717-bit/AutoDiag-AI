@@ -91,7 +91,6 @@ proyectoadakedmy/
 │   ├── config.yaml
 │   └── specs/
 ├── taller_mecanico/
-│   ├── ai_diagnosis/
 │   ├── diagnostico_ia/
 │   ├── distribucion/
 │   ├── docs/

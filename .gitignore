@@ -10,6 +10,7 @@ venv/
 .env
 .env.*
 !.env.example
+taller_mecanico/config/diagnostico_ia.yaml
 
 # Test and tool caches
 .pytest_cache/
