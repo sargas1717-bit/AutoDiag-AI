@@ -353,3 +353,33 @@ class Etiqueta(models.Model):
 
     def __str__(self):
         return self.nombre
+
+
+class HistorialCambioOrden(models.Model):
+    """Registro auditable de cambios realizados sobre una orden."""
+
+    orden = models.ForeignKey(
+        OrdenFalla,
+        on_delete=models.CASCADE,
+        related_name='historial_cambios',
+        verbose_name='Orden',
+    )
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='cambios_ordenes',
+        verbose_name='Usuario',
+    )
+    accion = models.CharField('Acción', max_length=60)
+    cambios = models.JSONField('Cambios', default=list)
+    creado_en = models.DateTimeField('Fecha', auto_now_add=True)
+
+    class Meta:
+        ordering = ('-creado_en', '-pk')
+        verbose_name = 'Historial de cambio de orden'
+        verbose_name_plural = 'Historial de cambios de órdenes'
+
+    def __str__(self):
+        return f'{self.orden.codigo_orden} · {self.accion}'

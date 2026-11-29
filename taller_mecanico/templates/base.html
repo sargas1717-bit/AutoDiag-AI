@@ -508,6 +508,7 @@
         .status.danger { background: rgba(239, 68, 68, 0.14); color: #fecaca; }
 
         form { display: grid; gap: 16px; }
+        [hidden] { display: none !important; }
 
         .field { display: grid; gap: 8px; }
         .field label { font-weight: 700; color: #e2e8f0; }
@@ -658,7 +659,6 @@
                         <div class="nav-menu">
                             <a href="{% url 'orden_lista' %}">Ver órdenes</a>
                             <a href="{% url 'orden_nueva' %}">Nueva orden</a>
-                            <a href="{% url 'vehiculo_nueva' %}">Nuevo vehículo</a>
                         </div>
                     </details>
                 {% else %}
@@ -667,7 +667,6 @@
                     {% endif %}
                     <a href="{% url 'orden_lista' %}">Órdenes</a>
                     {% if rol_actual != 'MECANICO' %}
-                        <a href="{% url 'vehiculo_nueva' %}">Nuevo vehículo</a>
                         <a href="{% url 'orden_nueva' %}">Nueva orden</a>
                     {% endif %}
                 {% endif %}

@@ -135,3 +135,84 @@ class GestionEvidenciasTests(TestCase):
         self.assertEqual(respuesta.status_code, 403)
         self.evidencia.refresh_from_db()
         self.assertEqual(self.evidencia.narrativa_cliente, 'Ruido al girar.')
+
+
+class HistorialCambioOrdenTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.taller = Taller.objects.create(nombre='Taller Audit', activo=True)
+        cls.admin = User.objects.create_user(username='hist-admin')
+        cls.asesor = User.objects.create_user(username='hist-asesor')
+        cls.mecanico = User.objects.create_user(username='hist-mecanico')
+        cls.cliente = User.objects.create_user(username='hist-cliente')
+        for usuario, rol in (
+            (cls.admin, PerfilUsuario.Rol.ADMIN),
+            (cls.asesor, PerfilUsuario.Rol.ASESOR),
+            (cls.mecanico, PerfilUsuario.Rol.MECANICO),
+            (cls.cliente, PerfilUsuario.Rol.CLIENTE),
+        ):
+            PerfilUsuario.objects.update_or_create(user=usuario, defaults={'rol': rol})
+        cls.vehiculo = Vehiculo.objects.create(
+            placa='AUD-123',
+            marca='Toyota',
+            modelo='Corolla',
+            anio=2020,
+            cliente=cls.cliente,
+        )
+        cls.orden = OrdenFalla.objects.create(
+            cliente=cls.cliente,
+            taller=cls.taller,
+            vehiculo=cls.vehiculo,
+            kilometraje_ingreso=50000,
+            mecanico_asignado=cls.mecanico,
+        )
+
+    def test_editar_orden_registra_historial_solo_visible_para_admin(self):
+        from .models import HistorialCambioOrden
+
+        self.client.force_login(self.asesor)
+        resp_asesor = self.client.get(reverse('orden_detalle', args=[self.orden.pk]))
+        self.assertEqual(resp_asesor.status_code, 200)
+        self.assertContains(resp_asesor, '<button class="btn secondary" type="button" id="btn-editar-orden">')
+        self.assertNotContains(resp_asesor, 'data-order-section="historial"')
+        self.assertNotContains(resp_asesor, 'Nuevo vehículo')
+
+        edit_resp = self.client.post(
+            reverse('editar_orden', args=[self.orden.pk]),
+            {
+                'cliente': self.cliente.pk,
+                'taller': self.taller.pk,
+                'mecanico_asignado': self.mecanico.pk,
+                'kilometraje_ingreso': 55000,
+                'placa': 'AUD-123',
+                'marca': 'Toyota',
+                'modelo': 'Yaris',
+                'anio': 2021,
+                'motor': '1.5L',
+                'color': 'Blanco',
+            },
+        )
+        self.assertEqual(edit_resp.status_code, 302)
+        self.assertEqual(HistorialCambioOrden.objects.filter(orden=self.orden).count(), 1)
+        entrada = HistorialCambioOrden.objects.get(orden=self.orden)
+        self.assertEqual(entrada.usuario, self.asesor)
+        campos = {c['campo']: c for c in entrada.cambios}
+        self.assertEqual(campos['Modelo']['antes'], 'Corolla')
+        self.assertEqual(campos['Modelo']['despues'], 'Yaris')
+        self.assertEqual(campos['Kilometraje']['despues'], '55000 km')
+
+        # Mechanic and client cannot see inline edit or history
+        for user in (self.mecanico, self.cliente):
+            self.client.force_login(user)
+            resp = self.client.get(reverse('orden_detalle', args=[self.orden.pk]))
+            self.assertEqual(resp.status_code, 200)
+            self.assertNotContains(resp, '<button class="btn secondary" type="button" id="btn-editar-orden">')
+            self.assertNotContains(resp, 'data-order-section="historial"')
+
+        # Only ADMIN sees the history tab and changes
+        self.client.force_login(self.admin)
+        resp_admin = self.client.get(reverse('orden_detalle', args=[self.orden.pk]))
+        self.assertEqual(resp_admin.status_code, 200)
+        self.assertContains(resp_admin, 'data-order-section="historial"')
+        self.assertContains(resp_admin, 'Yaris')
+        self.assertContains(resp_admin, 'hist-asesor')

@@ -35,7 +35,7 @@ from .forms import (
     OrdenFallaForm,
     VehiculoForm,
 )
-from .models import ESTADO_CHOICES, Etiqueta, OrdenFalla, Vehiculo
+from .models import ESTADO_CHOICES, Etiqueta, HistorialCambioOrden, OrdenFalla, Vehiculo
 from .pdf import construir_pdf
 
 logger = logging.getLogger(__name__)
@@ -280,8 +280,15 @@ def orden_detalle(request, orden_id):
         'puede_gestionar_evidencias': puede_evidenciar,
         'form_estado': CambioEstadoForm(orden=orden) if puede_cambiar_estado else None,
         'form_mecanico': AsignarMecanicoForm(instance=orden) if admin_operativo else None,
+        'form_editar': EditarOrdenForm(instance=orden) if admin_operativo else None,
         'form_item': ItemPresupuestoForm() if puede_operar else None,
         'form_evidencia': EvidenciaSintomaForm() if puede_evidenciar else None,
+        'es_admin': rol_de(request.user) == PerfilUsuario.Rol.ADMIN,
+        'historial_cambios': (
+            orden.historial_cambios.select_related('usuario').all()
+            if rol_de(request.user) == PerfilUsuario.Rol.ADMIN
+            else []
+        ),
         'store_items': store_items,
         'repair_products': repair_products,
         'puede_proponer_repuesto': puede_proponer_repuesto,
@@ -309,6 +316,34 @@ def orden_detalle(request, orden_id):
     return render(request, 'workshop/orden_detalle.html', context)
 
 
+def _snapshot_orden(orden):
+    return {
+        'Cliente': str(orden.cliente_efectivo),
+        'Teléfono walk-in': orden.telefono_cliente_walkin or '—',
+        'Taller': orden.taller.nombre,
+        'Kilometraje': f'{orden.kilometraje_ingreso} km',
+        'Placa': orden.vehiculo.placa,
+        'Marca': orden.vehiculo.marca,
+        'Modelo': orden.vehiculo.modelo,
+        'Año': str(orden.vehiculo.anio),
+        'Motor': orden.vehiculo.motor or '—',
+        'Color': orden.vehiculo.color or '—',
+        'Etiquetas': ', '.join(
+            sorted(orden.etiquetas.values_list('nombre', flat=True))
+        ) or '—',
+    }
+
+
+def _registrar_cambio_orden(orden, user, accion, cambios):
+    if cambios:
+        HistorialCambioOrden.objects.create(
+            orden=orden,
+            usuario=user,
+            accion=accion,
+            cambios=cambios,
+        )
+
+
 @rol_requerido(PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR)
 def editar_orden(request, orden_id):
     orden = get_object_or_404(
@@ -318,9 +353,18 @@ def editar_orden(request, orden_id):
         pk=orden_id,
     )
 
+    antes = _snapshot_orden(orden) if request.method == 'POST' else None
     form = EditarOrdenForm(request.POST or None, instance=orden)
     if request.method == 'POST' and form.is_valid():
         orden = form.save()
+        orden.refresh_from_db()
+        despues = _snapshot_orden(orden)
+        cambios = [
+            {'campo': campo, 'antes': antes[campo], 'despues': despues[campo]}
+            for campo in antes
+            if antes[campo] != despues[campo]
+        ]
+        _registrar_cambio_orden(orden, request.user, 'Edición de ficha', cambios)
         messages.success(request, f'La orden {orden.codigo_orden} fue actualizada.')
         return redirect('orden_detalle', orden_id=orden.pk)
 
@@ -387,12 +431,20 @@ def cambiar_estado(request, orden_id):
     if not puede_editar_estado(request.user, orden):
         raise PermissionDenied
 
+    estado_anterior = orden.get_estado_display()
     nuevo_estado = request.POST.get('estado', '')
     try:
         orden.cambiar_estado(nuevo_estado)
     except ValidationError as exc:
         messages.error(request, exc.messages[0] if exc.messages else 'Transición no válida.')
     else:
+        if orden.get_estado_display() != estado_anterior:
+            _registrar_cambio_orden(
+                orden,
+                request.user,
+                'Cambio de estado',
+                [{'campo': 'Estado', 'antes': estado_anterior, 'despues': orden.get_estado_display()}],
+            )
         messages.success(request, f'Estado actualizado a {orden.get_estado_display()}.')
     return redirect('orden_detalle', orden_id=orden.pk)
 
@@ -401,9 +453,22 @@ def cambiar_estado(request, orden_id):
 @require_POST
 def asignar_mecanico(request, orden_id):
     orden = get_object_or_404(OrdenFalla, pk=orden_id)
+    mecanico_anterior = (
+        orden.mecanico_asignado.get_username() if orden.mecanico_asignado_id else 'Sin asignar'
+    )
     form = AsignarMecanicoForm(request.POST, instance=orden)
     if form.is_valid():
         form.save()
+        mecanico_nuevo = (
+            orden.mecanico_asignado.get_username() if orden.mecanico_asignado_id else 'Sin asignar'
+        )
+        if mecanico_nuevo != mecanico_anterior:
+            _registrar_cambio_orden(
+                orden,
+                request.user,
+                'Asignación de mecánico',
+                [{'campo': 'Mecánico', 'antes': mecanico_anterior, 'despues': mecanico_nuevo}],
+            )
         if orden.mecanico_asignado_id:
             messages.success(request, f'Mecánico asignado: {orden.mecanico_asignado.get_username()}.')
         else:

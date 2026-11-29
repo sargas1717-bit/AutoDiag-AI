@@ -27,14 +27,22 @@
         <button class="order-tab" type="button" data-section="seguimiento">Seguimiento</button>
         <button class="order-tab" type="button" data-section="presupuesto">Presupuesto</button>
         <button class="order-tab" type="button" data-section="distribucion">Distribución</button>
+        {% if es_admin %}
+            <button class="order-tab" type="button" data-section="historial">Historial de cambios</button>
+        {% endif %}
     </aside>
 
     <div>
         <section class="order-section" data-order-section="resumen">
             <div class="detail-grid">
                 <div class="card">
-                    <h2>Datos de la orden</h2>
-                    <div class="kv">
+                    <div class="order-card-head">
+                        <h2>Datos de la orden</h2>
+                        {% if es_admin_operativo and form_editar %}
+                            <button class="btn secondary" type="button" id="btn-editar-orden">Editar</button>
+                        {% endif %}
+                    </div>
+                    <div id="orden-ficha-vista" class="kv">
                         <span>Cliente</span><strong>{{ orden.cliente_efectivo }}</strong>
                         <span>Teléfono</span><strong>{% if orden.cliente_id %}{{ orden.cliente.perfil.telefono|default:"—" }}{% else %}{{ orden.telefono_cliente_walkin|default:"—" }}{% endif %}</strong>
                         {% if orden.cliente_id %}<span>Correo</span><strong>{{ orden.cliente.email|default:"—" }}</strong>{% endif %}
@@ -42,6 +50,7 @@
                         <span>Placa</span><strong>{{ orden.vehiculo.placa }}</strong>
                         <span>Marca / Modelo</span><strong>{{ orden.vehiculo.marca }} {{ orden.vehiculo.modelo }}</strong>
                         <span>Año / Motor</span><strong>{{ orden.vehiculo.anio }} · {{ orden.vehiculo.motor|default:"—" }}</strong>
+                        <span>Color</span><strong>{{ orden.vehiculo.color|default:"—" }}</strong>
                         <span>Kilometraje</span><strong>{{ orden.kilometraje_ingreso }} km</strong>
                         <span>Taller</span><strong>{{ orden.taller.nombre }}</strong>
                         <span>Mecánico</span><strong>{% if orden.mecanico_asignado %}{{ orden.mecanico_asignado.get_full_name|default:orden.mecanico_asignado.get_username }}{% else %}Sin asignar{% endif %}</strong>
@@ -53,14 +62,30 @@
                             {% empty %}—{% endfor %}
                         </strong>
                     </div>
+
+                    {% if es_admin_operativo and form_editar %}
+                        <form id="orden-ficha-editar" method="post" action="{% url 'editar_orden' orden.pk %}" hidden>
+                            {% csrf_token %}
+                            <div class="order-edit-grid">
+                                {% for field in form_editar %}
+                                    <label class="field">
+                                        <span>{{ field.label }}</span>
+                                        {{ field }}
+                                        {% if field.help_text %}<small class="help">{{ field.help_text }}</small>{% endif %}
+                                    </label>
+                                {% endfor %}
+                            </div>
+                            <div class="button-row" style="margin-top: 14px;">
+                                <button class="btn primary" type="submit">Guardar cambios</button>
+                                <button class="btn secondary" type="button" id="btn-cancelar-edicion">Cancelar</button>
+                            </div>
+                        </form>
+                    {% endif %}
                 </div>
 
                 <div class="card">
                     <h2>Acciones</h2>
                     <div class="actions">
-                        {% if es_admin_operativo %}
-                            <a class="btn secondary" href="{% url 'editar_orden' orden.pk %}">Editar datos y etiquetas</a>
-                        {% endif %}
                         <a class="btn primary" href="{% url 'generar_pdf' orden.pk %}">Ver reporte</a>
                         <a class="btn secondary" href="{% url 'descargar_pdf' orden.pk %}">Descargar PDF</a>
                         <a class="btn secondary" href="{% url 'abrir_whatsapp' orden.pk %}" target="_blank" rel="noopener">WhatsApp Web</a>
@@ -360,11 +385,77 @@
                 </div>
             </div>
         </section>
+
+        {% if es_admin %}
+        <section class="order-section" data-order-section="historial" id="historial" hidden>
+            <div class="card">
+                <span class="eyebrow">Auditoría (Solo Administrador)</span>
+                <h2>Historial de cambios de la orden</h2>
+                {% if historial_cambios %}
+                    <div class="history-list">
+                        {% for entrada in historial_cambios %}
+                            <article class="history-item">
+                                <div class="history-head">
+                                    <strong>{{ entrada.accion }}</strong>
+                                    <span class="help">
+                                        {{ entrada.creado_en|date:'d/m/Y H:i' }} ·
+                                        {% if entrada.usuario %}{{ entrada.usuario.get_username }}{% else %}Sistema{% endif %}
+                                    </span>
+                                </div>
+                                <div class="table-wrap" style="margin-top: 8px;">
+                                    <table class="table">
+                                        <thead>
+                                            <tr>
+                                                <th>Campo</th>
+                                                <th>Antes</th>
+                                                <th>Después</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {% for c in entrada.cambios %}
+                                                <tr>
+                                                    <td><strong>{{ c.campo }}</strong></td>
+                                                    <td>{{ c.antes }}</td>
+                                                    <td>{{ c.despues }}</td>
+                                                </tr>
+                                            {% endfor %}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </article>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    <p class="empty">No se han registrado modificaciones en esta orden.</p>
+                {% endif %}
+            </div>
+        </section>
+        {% endif %}
     </div>
 </div>
 
 <script>
     (function () {
+        const btnEditar = document.getElementById('btn-editar-orden');
+        const btnCancelar = document.getElementById('btn-cancelar-edicion');
+        const fichaVista = document.getElementById('orden-ficha-vista');
+        const fichaEditar = document.getElementById('orden-ficha-editar');
+        if (btnEditar && fichaVista && fichaEditar) {
+            btnEditar.addEventListener('click', function () {
+                const editando = !fichaEditar.hidden;
+                fichaEditar.hidden = editando;
+                fichaVista.hidden = !editando;
+                btnEditar.textContent = editando ? 'Editar' : 'Cancelar';
+            });
+            if (btnCancelar) {
+                btnCancelar.addEventListener('click', function () {
+                    fichaEditar.hidden = true;
+                    fichaVista.hidden = false;
+                    btnEditar.textContent = 'Editar';
+                });
+            }
+        }
+
         const tabs = document.querySelectorAll('[data-section]');
         const sections = document.querySelectorAll('[data-order-section]');
 
@@ -416,5 +507,32 @@
     .repair-product .field { gap: 6px; }
     .repair-product .field span { color: var(--muted); font-size: 0.82rem; }
     .repair-product button:disabled { cursor: not-allowed; opacity: 0.5; }
+    .order-card-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 10px;
+    }
+    .order-card-head h2 { margin: 0; }
+    .order-edit-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+        gap: 10px;
+    }
+    .history-list { display: grid; gap: 14px; margin-top: 14px; }
+    .history-item {
+        padding: 14px;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        background: rgba(17, 24, 39, 0.55);
+    }
+    .history-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+    }
 </style>
 {% endblock %}
