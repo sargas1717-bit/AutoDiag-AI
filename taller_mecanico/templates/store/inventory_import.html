@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+
+{% block title %}Importar inventario | AutoDiag AI{% endblock %}
+
+{% block content %}
+{% include "store/_subnav.html" %}
+<section class="hero">
+    <div>
+        <span class="eyebrow">Almacén</span>
+        <h1>Importar inventario desde hoja de cálculo</h1>
+        <p class="subtitle">Sube un archivo .csv (formato regional Venezuela con punto y coma ;) o .xlsx para cargar o actualizar productos y existencias.</p>
+    </div>
+    <div>
+        <a class="btn secondary" href="{% url 'store:inventory_template' %}">Descargar plantilla (.csv Venezuela)</a>
+    </div>
+</section>
+
+<section class="grid two">
+    <article class="card">
+        <h2>Cargar hoja de cálculo</h2>
+        {% if not workshops %}
+            <p class="empty">No hay talleres activos para asignar inventario.</p>
+        {% else %}
+            <form method="post" enctype="multipart/form-data">
+                {% csrf_token %}
+                <label class="field">
+                    <span>Taller / Sede destino</span>
+                    <select name="workshop" required>
+                        {% for workshop in workshops %}
+                            <option value="{{ workshop.pk }}" {% if selected_workshop and selected_workshop.pk == workshop.pk %}selected{% endif %}>
+                                {{ workshop.nombre }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </label>
+
+                <label class="field">
+                    <span>Modo de actualización de stock</span>
+                    <select name="mode">
+                        <option value="add" {% if selected_mode == 'add' %}selected{% endif %}>
+                            Sumar al stock actual (Ingreso de mercancía)
+                        </option>
+                        <option value="set" {% if selected_mode == 'set' %}selected{% endif %}>
+                            Fijar existencia exacta (Conteo físico / ajuste)
+                        </option>
+                    </select>
+                </label>
+
+                <label class="field">
+                    <span>Archivo (.csv o .xlsx)</span>
+                    <input type="file" name="spreadsheet" accept=".csv,.xlsx,.txt" required>
+                </label>
+
+                <div class="button-row">
+                    <button class="btn primary" type="submit">Importar inventario</button>
+                </div>
+            </form>
+        {% endif %}
+
+        {% if summary %}
+            <div class="panel" style="margin-top: 18px;">
+                <h3>Resumen de importación</h3>
+                <p><strong>Sede:</strong> {{ summary.workshop.nombre }}</p>
+                <p><strong>Filas procesadas:</strong> {{ summary.total_rows }}</p>
+                <p><strong>Productos creados:</strong> {{ summary.created_products }}</p>
+                <p><strong>Productos actualizados:</strong> {{ summary.updated_products }}</p>
+                <p><strong>Movimientos registrados:</strong> {{ summary.movements_recorded }}</p>
+            </div>
+        {% endif %}
+    </article>
+
+    <article class="card">
+        <h2>Orden y formato de columnas</h2>
+        <p class="help">La plantilla CSV usa codificación UTF-8 con BOM, separador de columnas <code>;</code> y decimales con coma <code>,</code> para abrir directo en Excel (Venezuela). También se aceptan decimales con punto o archivos <code>.xlsx</code>.</p>
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Columna</th>
+                        <th>Obligatoria</th>
+                        <th>Ejemplo</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr><td><code>sku</code></td><td>Sí</td><td>FLT-ACE-001</td></tr>
+                    <tr><td><code>nombre</code></td><td>Sí</td><td>Filtro de aceite sintético</td></tr>
+                    <tr><td><code>fabricante</code></td><td>No</td><td>Bosch</td></tr>
+                    <tr><td><code>categoria</code></td><td>Sí</td><td>Filtros</td></tr>
+                    <tr><td><code>precio_venta</code></td><td>Sí</td><td>12,50</td></tr>
+                    <tr><td><code>unidad</code></td><td>No</td><td>unidad, litro, kilogramo, juego, otro</td></tr>
+                    <tr><td><code>existencia</code></td><td>Sí</td><td>15,000</td></tr>
+                    <tr><td><code>favorito</code></td><td>No</td><td>si / no</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </article>
+</section>
+
+<section class="card" style="margin-top: 20px;">
+    <h2>Carga masiva de miniaturas por SKU</h2>
+    <p class="help">Sube varias imágenes a la vez nombradas con el SKU del producto (por ejemplo, <code>FLT-ACE-001.jpg</code> o <code>ACE-5W30-01.png</code>). Cada imagen se redimensiona automáticamente a un máximo de 480×480 px y se convierte a formato WebP ligero.</p>
+    <form method="post" action="{% url 'store:bulk_product_images' %}" enctype="multipart/form-data">
+        {% csrf_token %}
+        <label class="field">
+            <span>Imágenes de productos</span>
+            <input type="file" name="images" accept="image/*" multiple required>
+        </label>
+        <div class="button-row">
+            <button class="btn primary" type="submit">Optimizar y asignar miniaturas</button>
+        </div>
+    </form>
+</section>
+{% endblock %}

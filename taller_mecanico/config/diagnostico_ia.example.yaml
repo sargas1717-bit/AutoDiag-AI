@@ -1,0 +1,30 @@
+provider: ollama
+ollama:
+  cloud_enabled: false
+  local_enabled: true
+  base_url: https://ollama.com
+  models:
+  - nemotron-3-super
+  - glm-5.3:cloud
+  - glm-5.3-flash:cloud
+  - kimi-k3.1-pro:cloud
+  - inkling-2-small:cloud
+  - minimax-m3:cloud
+  - gpt-oss
+  - glm-4.6:cloud
+  - deepseek-v3.1:671b-cloud
+  - gpt-oss:120b-cloud
+  api_key: ''
+  local_base_url: http://127.0.0.1:11434
+  local_models:
+  - qwen2.5:1.5b
+  - llama3.2:1b
+  - qwen2.5:0.5b
+  - qwen3:4b
+  - qwen3:0.6b
+  - gemma3:270m
+gemini:
+  api_key: ''
+  model: gemini-3-flash-preview
+openai:
+  api_key: ''

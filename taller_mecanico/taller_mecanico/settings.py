@@ -193,6 +193,7 @@ INSTALLED_APPS = [
     'workshop',
     'diagnostico_ia',
     'distribucion',
+    'store',
 ]
 
 MIDDLEWARE = [

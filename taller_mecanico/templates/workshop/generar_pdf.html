@@ -64,10 +64,34 @@
                 {% endfor %}
             </tbody>
         </table>
-        <p class="subtitle" style="margin-top: 12px;">Total: <strong>${{ total_presupuesto|floatformat:2 }}</strong></p>
     {% else %}
         <p class="empty">Sin ítems de presupuesto.</p>
     {% endif %}
+
+    <h3 style="margin-top: 20px;">Repuestos de inventario</h3>
+    {% if items_tienda %}
+        <table class="table">
+            <thead>
+                <tr><th>Producto</th><th>SKU</th><th>Cant.</th><th>Precio</th><th>Subtotal</th><th>Estado</th></tr>
+            </thead>
+            <tbody>
+                {% for item in items_tienda %}
+                    <tr>
+                        <td>{{ item.description_snapshot }}</td>
+                        <td>{{ item.sku_snapshot }}</td>
+                        <td>{{ item.quantity }}</td>
+                        <td>${{ item.unit_price|floatformat:2 }}</td>
+                        <td>${{ item.line_total|floatformat:2 }}</td>
+                        <td>{{ item.get_approval_status_display }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% else %}
+        <p class="empty">Sin repuestos de inventario.</p>
+    {% endif %}
+    <p class="subtitle" style="margin-top: 12px;">Total estimado (incluye pendientes): <strong>${{ total_presupuesto|floatformat:2 }}</strong></p>
+    <p class="subtitle">Importe cobrable (solo partidas aprobadas): <strong>${{ importe_cobrable|floatformat:2 }}</strong></p>
 
     <h2 style="margin-top: 24px;">Evidencias</h2>
     {% if orden.evidencias.all %}

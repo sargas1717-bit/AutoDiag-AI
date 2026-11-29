@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+
+{% block title %}Solicitudes de productos | AutoDiag AI{% endblock %}
+
+{% block content %}
+{% include "store/_subnav.html" %}
+<section class="hero">
+    <div>
+        <span class="eyebrow">Punto de venta</span>
+        <h1>Solicitudes de clientes</h1>
+        <p class="subtitle">Aprueba o rechaza cada línea antes de cobrar.</p>
+    </div>
+</section>
+
+<section class="panel">
+    {% for order in orders %}
+        <article class="card store-order">
+            <div class="store-order-heading">
+                <h2>Solicitud #{{ order.pk }} · {{ order.customer.get_full_name|default:order.customer.username }}</h2>
+                <span class="status warning">{{ order.workshop.nombre }}</span>
+            </div>
+            <ul class="request-lines">
+                {% for item in order.items.all %}
+                    <li>
+                        <div>
+                            <strong>{{ item.description_snapshot }}</strong>
+                            <span class="help">SKU {{ item.sku_snapshot }} · {{ item.quantity }} × ${{ item.unit_price }}</span>
+                        </div>
+                        {% if item.approval_status == "pending_staff" %}
+                            <div class="button-row">
+                                <form method="post" action="{% url 'store:decide_client_request_item' order.pk item.pk 'approved' %}">
+                                    {% csrf_token %}
+                                    <button class="btn primary" type="submit">Aprobar</button>
+                                </form>
+                                <form method="post" action="{% url 'store:decide_client_request_item' order.pk item.pk 'rejected' %}">
+                                    {% csrf_token %}
+                                    <button class="btn secondary" type="submit">Rechazar</button>
+                                </form>
+                            </div>
+                        {% else %}
+                            <span class="status">{{ item.get_approval_status_display }}</span>
+                        {% endif %}
+                    </li>
+                {% endfor %}
+            </ul>
+        </article>
+    {% empty %}
+        <p class="empty">No hay solicitudes pendientes de revisión.</p>
+    {% endfor %}
+</section>
+
+<section class="panel store-ready-orders">
+    <h2>Solicitudes aprobadas para cobro</h2>
+    {% for order in approved_orders %}
+        <article class="card store-order">
+            <div class="store-order-heading">
+                <h2>Solicitud #{{ order.pk }} · {{ order.customer.get_full_name|default:order.customer.username }}</h2>
+                <span class="status">{{ order.workshop.nombre }}</span>
+            </div>
+            <ul class="request-lines">
+                {% for item in order.items.all %}
+                    {% if item.approval_status == "approved" %}
+                        <li>
+                            <div>
+                                <strong>{{ item.description_snapshot }}</strong>
+                                <span class="help">SKU {{ item.sku_snapshot }} · {{ item.quantity }} × ${{ item.unit_price }}</span>
+                            </div>
+                            <strong>${{ item.line_total|floatformat:2 }}</strong>
+                        </li>
+                    {% endif %}
+                {% endfor %}
+            </ul>
+            <div class="store-collection">
+                <span>Total con impuestos: <strong>${{ order.total|floatformat:2 }}</strong></span>
+                <form method="post" action="{% url 'store:collect_order' order.pk %}">
+                    {% csrf_token %}
+                    <button class="btn primary" type="submit">Cobrar solicitud</button>
+                </form>
+            </div>
+        </article>
+    {% empty %}
+        <p class="empty">No hay solicitudes aprobadas pendientes de cobro.</p>
+    {% endfor %}
+</section>
+
+<style>
+    .store-ready-orders { margin-top: 20px; }
+    .store-order { margin-top: 14px; }
+    .store-order-heading { display: flex; justify-content: space-between; gap: 12px; }
+    .store-order-heading h2 { margin: 0; font-size: 1.1rem; }
+    .request-lines { display: grid; gap: 14px; padding-left: 18px; }
+    .request-lines li { display: flex; justify-content: space-between; align-items: center; gap: 18px; }
+    .request-lines li > div:first-child { display: grid; gap: 4px; }
+    .store-collection { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    @media (max-width: 700px) {
+        .store-order-heading, .request-lines li { align-items: flex-start; flex-direction: column; }
+        .store-collection { align-items: flex-start; flex-direction: column; }
+    }
+</style>
+{% endblock %}

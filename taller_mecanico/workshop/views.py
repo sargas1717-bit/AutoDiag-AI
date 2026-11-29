@@ -5,7 +5,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -22,6 +22,7 @@ from accounts.permissions import (
     rol_de,
 )
 from diagnostico_ia.services import procesar_orden, proveedor_diagnostico
+from store.models import Order as StoreOrder, Product, WorkshopStock
 
 from .forms import (
     AsignarMecanicoForm,
@@ -236,6 +237,36 @@ def orden_detalle(request, orden_id):
     mensajes_no_leidos = orden.mensajes.exclude(
         autor=request.user
     ).exclude(leidos_por=request.user).count()
+    store_orders = list(
+        StoreOrder.objects.filter(repair_order=orden)
+        .prefetch_related('items__product')
+    )
+    store_items = [
+        item
+        for store_order in store_orders
+        for item in store_order.items.all()
+    ]
+    repair_products = []
+    puede_proponer_repuesto = (
+        tecnico_asignado
+        and orden.estado != 'ENTREGADO'
+        and orden.cliente_id is not None
+    )
+    if puede_proponer_repuesto:
+        repair_products = list(
+            Product.objects.filter(is_active=True)
+            .select_related('category')
+            .prefetch_related(
+                Prefetch(
+                    'workshop_stocks',
+                    queryset=WorkshopStock.objects.filter(workshop=orden.taller),
+                    to_attr='repair_workshop_stocks',
+                )
+            )
+        )
+        for product in repair_products:
+            stocks = product.repair_workshop_stocks
+            product.repair_available = stocks[0].quantity if stocks else Decimal('0.000')
 
     context = {
         'title': f'Orden {orden.codigo_orden}',
@@ -251,6 +282,9 @@ def orden_detalle(request, orden_id):
         'form_mecanico': AsignarMecanicoForm(instance=orden) if admin_operativo else None,
         'form_item': ItemPresupuestoForm() if puede_operar else None,
         'form_evidencia': EvidenciaSintomaForm() if puede_evidenciar else None,
+        'store_items': store_items,
+        'repair_products': repair_products,
+        'puede_proponer_repuesto': puede_proponer_repuesto,
         'mensaje_form': MensajeOrdenForm(),
         'mensajes': orden.mensajes.select_related('autor').all(),
         'mensajes_no_leidos': mensajes_no_leidos,
@@ -270,6 +304,7 @@ def orden_detalle(request, orden_id):
         'total_presupuesto': sum(
             (item.subtotal for item in orden.items_presupuesto.all()), Decimal('0')
         ),
+        'importe_cobrable': orden.importe_cobrable,
     }
     return render(request, 'workshop/orden_detalle.html', context)
 
@@ -531,11 +566,18 @@ def generar_pdf(request, orden_id):
     if not puede_ver_orden(request.user, orden):
         raise PermissionDenied
 
+    items_tienda = [
+        item
+        for store_order in orden.store_orders.prefetch_related('items').all()
+        for item in store_order.items.all()
+    ]
     return render(request, 'workshop/generar_pdf.html', {
         'title': f'Reporte {orden.codigo_orden}',
         'orden': orden,
         'analisis': orden.analisis_ia.order_by('-creado_en', '-pk').first(),
+        'items_tienda': items_tienda,
         'total_presupuesto': orden.total_presupuesto,
+        'importe_cobrable': orden.importe_cobrable,
     })
 
 
@@ -592,6 +634,7 @@ def seguimiento_publico(request, token):
         'total_presupuesto': sum(
             (item.subtotal for item in orden.items_presupuesto.all()), Decimal('0')
         ),
+        'importe_cobrable': orden.importe_cobrable,
     })
 
 

@@ -1,0 +1,229 @@
+{% extends "base.html" %}
+
+{% block title %}Catálogo | AutoDiag AI{% endblock %}
+
+{% block content %}
+{% include "store/_subnav.html" %}
+<section class="hero">
+    <div>
+        <span class="eyebrow">Tienda del taller</span>
+        <h1>Catálogo de productos</h1>
+        <p class="subtitle">Busca por nombre, fabricante, categoría o SKU y consulta la disponibilidad por sede.</p>
+    </div>
+</section>
+
+<section class="card store-catalog">
+    <form method="get" class="store-search">
+        <label class="field">
+            <span>Taller</span>
+            <select name="workshop">
+                {% for workshop in workshops %}
+                    <option value="{{ workshop.pk }}" {% if selected_workshop.pk == workshop.pk %}selected{% endif %}>
+                        {{ workshop.nombre }}
+                    </option>
+                {% endfor %}
+            </select>
+        </label>
+        <label class="field store-query">
+            <span>Producto</span>
+            <input type="search" name="q" value="{{ search_query }}" placeholder="Nombre, fabricante o SKU">
+        </label>
+        {% if favorites_only %}
+            <input type="hidden" name="favorites" value="1">
+        {% endif %}
+        <button class="btn primary" type="submit">Buscar</button>
+    </form>
+
+    <div class="store-catalog-actions">
+        {% if selected_workshop %}
+            <span class="status">Sede: {{ selected_workshop.nombre }}</span>
+        {% endif %}
+        {% if favorites_only %}
+            <a class="btn secondary" href="?workshop={{ selected_workshop.pk }}">Ver todos</a>
+        {% else %}
+            <a class="btn secondary" href="?workshop={{ selected_workshop.pk }}&amp;favorites=1">Favoritos</a>
+        {% endif %}
+    </div>
+
+    {% if not selected_workshop %}
+        <p class="empty">No hay talleres activos para consultar el inventario.</p>
+    {% elif products %}
+        {% if available_products %}
+            <div class="store-product-grid">
+                {% for product in available_products %}
+                    <article class="store-product">
+                        <div class="store-product-image">
+                            {% if product.image %}
+                                <img src="{{ product.image.url }}" alt="{{ product.name }}" loading="lazy" decoding="async">
+                            {% else %}
+                                <span>Sin imagen</span>
+                            {% endif %}
+                            <span class="store-stock">{{ product.selected_stock }} {{ product.get_unit_display }}</span>
+                        </div>
+                        <div class="store-product-info">
+                            <h2>{{ product.name }}</h2>
+                            <p>{{ product.manufacturer|default:"Fabricante sin especificar" }}</p>
+                            <p class="store-product-meta">{{ product.category.name }} · SKU {{ product.sku }}</p>
+                            {% if product.is_favorite %}
+                                <span class="status">Favorito</span>
+                            {% endif %}
+                            <strong>${{ product.sale_price }}</strong>
+                            {% if rol_actual == "CLIENTE" %}
+                                <form method="post" action="{% url 'store:add_to_cart' product.pk %}">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="workshop" value="{{ selected_workshop.pk }}">
+                                    <label class="field">
+                                        <span>Cantidad</span>
+                                        <input type="number" name="quantity" min="0.001" step="0.001" value="1">
+                                    </label>
+                                    <button class="btn primary" type="submit">
+                                        Agregar al carrito
+                                    </button>
+                                </form>
+                            {% elif rol_actual == "ADMIN" %}
+                                <form method="post" action="{% url 'store:product_image_upload' product.pk %}" enctype="multipart/form-data" class="store-thumb-form">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="workshop" value="{{ selected_workshop.pk }}">
+                                    <input type="hidden" name="q" value="{{ search_query }}">
+                                    <input type="file" name="image" accept="image/*" required aria-label="Miniatura para {{ product.name }}">
+                                    <button class="btn secondary" type="submit">
+                                        {% if product.image %}Cambiar miniatura{% else %}Subir miniatura{% endif %}
+                                    </button>
+                                </form>
+                            {% endif %}
+                        </div>
+                    </article>
+                {% endfor %}
+            </div>
+        {% else %}
+            <p class="empty">Todos los productos coincidentes están agotados en esta sede.</p>
+        {% endif %}
+
+        {% if out_of_stock_products %}
+            <details class="store-out-of-stock-section">
+                <summary>Agotados en {{ selected_workshop.nombre }} ({{ out_of_stock_products|length }})</summary>
+                <div class="store-product-grid" style="margin-top: 14px;">
+                    {% for product in out_of_stock_products %}
+                        <article class="store-product is-out-of-stock">
+                            <div class="store-product-image">
+                                {% if product.image %}
+                                    <img src="{{ product.image.url }}" alt="{{ product.name }}" loading="lazy" decoding="async">
+                                {% else %}
+                                    <span>Sin imagen</span>
+                                {% endif %}
+                                <span class="store-stock out-of-stock">Agotado</span>
+                            </div>
+                            <div class="store-product-info">
+                                <h2>{{ product.name }}</h2>
+                                <p>{{ product.manufacturer|default:"Fabricante sin especificar" }}</p>
+                                <p class="store-product-meta">{{ product.category.name }} · SKU {{ product.sku }}</p>
+                                <strong>${{ product.sale_price }}</strong>
+                                {% if rol_actual == "ADMIN" %}
+                                    <form method="post" action="{% url 'store:product_image_upload' product.pk %}" enctype="multipart/form-data" class="store-thumb-form">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="workshop" value="{{ selected_workshop.pk }}">
+                                        <input type="hidden" name="q" value="{{ search_query }}">
+                                        <input type="file" name="image" accept="image/*" required aria-label="Miniatura para {{ product.name }}">
+                                        <button class="btn secondary" type="submit">
+                                            {% if product.image %}Cambiar miniatura{% else %}Subir miniatura{% endif %}
+                                        </button>
+                                    </form>
+                                {% endif %}
+                            </div>
+                        </article>
+                    {% endfor %}
+                </div>
+            </details>
+        {% endif %}
+    {% else %}
+        <p class="empty">No hay productos que coincidan con la búsqueda en esta sede.</p>
+    {% endif %}
+</section>
+
+<style>
+    .store-catalog { margin-top: 20px; }
+    .store-search {
+        display: grid;
+        grid-template-columns: minmax(180px, 0.8fr) minmax(220px, 2fr) auto;
+        gap: 12px;
+        align-items: end;
+    }
+    .store-catalog-actions {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        margin: 18px 0;
+    }
+    .store-product-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+        gap: 14px;
+    }
+    .store-product {
+        overflow: hidden;
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        background: rgba(17, 24, 39, 0.8);
+    }
+    .store-product-image {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 150px;
+        padding: 8px;
+        overflow: hidden;
+        background: rgba(148, 163, 184, 0.08);
+        color: var(--muted);
+    }
+    .store-product-image img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: block;
+    }
+    .store-stock {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        padding: 5px 10px;
+        border-radius: 999px;
+        background: var(--success);
+        color: #052e16;
+        font-size: 0.8rem;
+        font-weight: 800;
+    }
+    .store-stock.out-of-stock { background: var(--danger); color: #fff; }
+    .store-product.is-out-of-stock { opacity: 0.78; }
+    .store-out-of-stock-section {
+        margin-top: 24px;
+        padding-top: 16px;
+        border-top: 1px solid var(--border);
+    }
+    .store-out-of-stock-section > summary {
+        cursor: pointer;
+        color: var(--muted);
+        font-weight: 700;
+    }
+    .store-product-info { display: grid; gap: 7px; padding: 14px; }
+    .store-product-info h2 { margin: 0; font-size: 1rem; }
+    .store-product-info p { margin: 0; color: var(--muted); font-size: 0.88rem; }
+    .store-product-info .store-product-meta { font-size: 0.78rem; }
+    .store-product-info strong { color: #93c5fd; }
+    .store-thumb-form {
+        display: grid;
+        gap: 6px;
+        margin-top: 4px;
+    }
+    .store-thumb-form input[type="file"] {
+        font-size: 0.76rem;
+        color: var(--muted);
+        max-width: 100%;
+    }
+    @media (max-width: 650px) {
+        .store-search { grid-template-columns: 1fr; }
+        .store-catalog-actions { align-items: flex-start; flex-direction: column; }
+    }
+</style>
+{% endblock %}

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+
+{% block title %}Mis solicitudes | AutoDiag AI{% endblock %}
+
+{% block content %}
+{% include "store/_subnav.html" %}
+<section class="hero">
+    <div>
+        <span class="eyebrow">Tienda del taller</span>
+        <h1>Mis solicitudes</h1>
+        <p class="subtitle">Consulta la revisión de tus solicitudes de productos.</p>
+    </div>
+</section>
+
+<section class="panel">
+    {% for order in orders %}
+        <article class="card store-order">
+            <div class="store-order-heading">
+                <h2>Solicitud #{{ order.pk }} · {{ order.workshop.nombre }}</h2>
+                <span class="status">{{ order.get_status_display }}</span>
+            </div>
+            <ul>
+                {% for item in order.items.all %}
+                    <li>
+                        {{ item.description_snapshot }} · {{ item.quantity }} × ${{ item.unit_price }}
+                        <span class="status">{{ item.get_approval_status_display }}</span>
+                    </li>
+                {% endfor %}
+            </ul>
+            <p class="help">Enviada: {{ order.created_at }}</p>
+        </article>
+    {% empty %}
+        <p class="empty">Todavía no tienes solicitudes.</p>
+    {% endfor %}
+</section>
+
+<style>
+    .store-order { margin-top: 14px; }
+    .store-order-heading { display: flex; justify-content: space-between; gap: 12px; }
+    .store-order-heading h2 { margin: 0; font-size: 1.1rem; }
+</style>
+{% endblock %}

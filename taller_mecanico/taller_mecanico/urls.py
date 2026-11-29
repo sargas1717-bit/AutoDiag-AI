@@ -52,6 +52,7 @@ urlpatterns = [
     path('api/diagnostico/', include('diagnostico_ia.urls')),
     path('api/distribucion/', include('distribucion.urls')),
     path('workshop/', include('workshop.urls')),
+    path('store/', include('store.urls')),
 ]
 
 if settings.DEBUG:

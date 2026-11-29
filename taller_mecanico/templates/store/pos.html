@@ -1,0 +1,298 @@
+{% extends "base.html" %}
+
+{% block title %}Punto de venta | AutoDiag AI{% endblock %}
+
+{% block content %}
+{% include "store/_subnav.html" %}
+<section class="hero">
+    <div>
+        <span class="eyebrow">Mostrador</span>
+        <h1>Punto de venta</h1>
+        <p class="subtitle">Busca repuestos por nombre, fabricante o SKU y prepara la venta para el cliente.</p>
+    </div>
+    {% if selected_workshop %}
+        <span class="badge">Sede: {{ selected_workshop.nombre }}</span>
+    {% endif %}
+</section>
+
+<section class="pos-layout">
+    <div class="card pos-catalog">
+        <form method="get" class="pos-search">
+            <label class="field">
+                <span>Taller</span>
+                <select name="workshop">
+                    {% for workshop in workshops %}
+                        <option value="{{ workshop.pk }}" {% if selected_workshop.pk == workshop.pk %}selected{% endif %}>
+                            {{ workshop.nombre }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label class="field">
+                <span>Buscar producto</span>
+                <input type="search" name="q" value="{{ search_query }}" placeholder="Nombre, fabricante o SKU">
+            </label>
+            <button class="btn primary" type="submit">Buscar</button>
+        </form>
+
+        {% if not selected_workshop %}
+            <p class="empty">No hay talleres activos para operar el POS.</p>
+        {% elif products %}
+            <div class="pos-product-grid">
+                {% for product in products %}
+                    <article class="pos-product">
+                        <div class="pos-product-image">
+                            {% if product.image %}
+                                <img src="{{ product.image.url }}" alt="{{ product.name }}" loading="lazy" decoding="async">
+                            {% else %}
+                                <span>Sin imagen</span>
+                            {% endif %}
+                            <span class="store-stock {% if product.selected_stock <= 0 %}out-of-stock{% endif %}">
+                                {{ product.selected_stock }} {{ product.get_unit_display }}
+                            </span>
+                        </div>
+                        <div class="pos-product-info">
+                            <div>
+                                <h2>{{ product.name }}</h2>
+                                <p>{{ product.manufacturer|default:"Fabricante sin especificar" }}</p>
+                                <p class="help">{{ product.category.name }} · SKU {{ product.sku }}</p>
+                            </div>
+                            <strong>${{ product.sale_price|floatformat:2 }}</strong>
+                            <form method="post" action="{% url 'store:pos_add_item' product.pk %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="workshop" value="{{ selected_workshop.pk }}">
+                                <label class="field">
+                                    <span>Cantidad</span>
+                                    <input type="number" name="quantity" min="0.001" step="0.001" value="1">
+                                </label>
+                                <button class="btn primary" type="submit" {% if product.selected_stock <= 0 %}disabled{% endif %}>
+                                    Agregar
+                                </button>
+                            </form>
+                        </div>
+                    </article>
+                {% endfor %}
+            </div>
+        {% else %}
+            <p class="empty">No hay productos que coincidan con la búsqueda en esta sede.</p>
+        {% endif %}
+    </div>
+
+    <aside class="panel pos-summary">
+        <div class="pos-summary-heading">
+            <div>
+                <span class="eyebrow">Venta actual</span>
+                <h2>Liquidación</h2>
+            </div>
+            <span class="status">{{ cart_lines|length }} productos</span>
+        </div>
+        {% if cart_lines %}
+            <div class="pos-cart-lines">
+                {% for line in cart_lines %}
+                    <article class="pos-cart-line">
+                        <div class="pos-cart-line-heading">
+                            <div>
+                                <strong>{{ line.product.name }}</strong>
+                                <span class="help">SKU {{ line.product.sku }} · ${{ line.product.sale_price|floatformat:2 }} c/u</span>
+                            </div>
+                            <strong>${{ line.line_total|floatformat:2 }}</strong>
+                        </div>
+                        <form method="post" action="{% url 'store:pos_update_item' line.product.pk %}" class="pos-quantity-form">
+                            {% csrf_token %}
+                            <label class="field">
+                                <span>Cantidad · disponible {{ line.available }}</span>
+                                <input type="number" name="quantity" min="0.001" step="0.001" value="{{ line.quantity }}">
+                            </label>
+                            <button class="btn secondary" type="submit">Actualizar</button>
+                        </form>
+                        <form method="post" action="{% url 'store:pos_remove_item' line.product.pk %}">
+                            {% csrf_token %}
+                            <button class="link-button" type="submit">Quitar de la venta</button>
+                        </form>
+                    </article>
+                {% endfor %}
+            </div>
+            <form method="post" action="{% url 'store:pos_update_totals' %}" class="pos-total-options">
+                {% csrf_token %}
+                <input type="hidden" name="workshop" value="{{ selected_workshop.pk }}">
+                <label class="field">
+                    <span>Descuento (importe)</span>
+                    <input type="number" name="discount" min="0" step="0.01" value="{{ discount }}">
+                </label>
+                <label class="pos-tax-toggle">
+                    <input type="checkbox" name="tax_exempt" {% if tax_exempt %}checked{% endif %}>
+                    Exonerar IVA ({{ iva_percentage|floatformat:2 }}%)
+                </label>
+                <button class="btn secondary" type="submit">Actualizar cálculo</button>
+            </form>
+            {% if totals %}
+                <div class="pos-totals">
+                    <div><span>Subtotal</span><strong>${{ totals.subtotal|floatformat:2 }}</strong></div>
+                    <div><span>Descuento</span><strong>−${{ totals.discount|floatformat:2 }}</strong></div>
+                    <div>
+                        <span>IVA {% if tax_exempt %}(exonerado){% else %}({{ totals.iva_percentage|floatformat:2 }}%){% endif %}</span>
+                        <strong>${{ totals.tax_amount|floatformat:2 }}</strong>
+                    </div>
+                    <div class="pos-grand-total"><span>Total provisional</span><strong>${{ totals.total|floatformat:2 }}</strong></div>
+                </div>
+                <p class="help">Al cobrar, se registrará la venta y se descontará la existencia de esta sede.</p>
+                <form method="post" action="{% url 'store:pos_checkout' %}" class="pos-checkout">
+                    {% csrf_token %}
+                    <label class="field">
+                        <span>Cliente (opcional)</span>
+                        <select name="customer">
+                            <option value="">Venta de mostrador sin cliente</option>
+                            {% for customer in customers %}
+                                <option value="{{ customer.pk }}">
+                                    {{ customer.get_full_name|default:customer.username }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <button class="btn primary" type="submit">Cobrar ${{ totals.total|floatformat:2 }}</button>
+                </form>
+            {% else %}
+                <p class="message error">Corrige el descuento para mostrar el total de la venta.</p>
+            {% endif %}
+        {% else %}
+            <p class="empty">Agrega productos del catálogo para preparar una venta.</p>
+            <form method="post" action="{% url 'store:pos_update_totals' %}" class="pos-total-options">
+                {% csrf_token %}
+                <input type="hidden" name="workshop" value="{{ selected_workshop.pk }}">
+                <label class="field">
+                    <span>Descuento (importe)</span>
+                    <input type="number" name="discount" min="0" step="0.01" value="{{ discount }}">
+                </label>
+                <label class="pos-tax-toggle">
+                    <input type="checkbox" name="tax_exempt" {% if tax_exempt %}checked{% endif %}>
+                    Exonerar IVA ({{ iva_percentage|floatformat:2 }}%)
+                </label>
+                <button class="btn secondary" type="submit">Actualizar cálculo</button>
+            </form>
+            {% if totals %}
+            <div class="pos-totals">
+                <div><span>Subtotal</span><strong>${{ totals.subtotal|floatformat:2 }}</strong></div>
+                <div><span>Descuento</span><strong>−${{ totals.discount|floatformat:2 }}</strong></div>
+                <div>
+                    <span>IVA {% if tax_exempt %}(exonerado){% else %}({{ totals.iva_percentage|floatformat:2 }}%){% endif %}</span>
+                    <strong>${{ totals.tax_amount|floatformat:2 }}</strong>
+                </div>
+                <div class="pos-grand-total"><span>Total provisional</span><strong>${{ totals.total|floatformat:2 }}</strong></div>
+            </div>
+            {% else %}
+                <p class="message error">Corrige el descuento para mostrar el total de la venta.</p>
+            {% endif %}
+        {% endif %}
+    </aside>
+</section>
+
+<style>
+    .pos-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1.65fr) minmax(300px, 0.8fr);
+        align-items: start;
+        gap: 18px;
+        margin-top: 20px;
+    }
+    .pos-catalog, .pos-summary { min-width: 0; }
+    .pos-search {
+        display: grid;
+        grid-template-columns: minmax(150px, 0.8fr) minmax(180px, 1.8fr) auto;
+        gap: 12px;
+        align-items: end;
+        margin-bottom: 18px;
+    }
+    .pos-product-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+        gap: 14px;
+    }
+    .pos-product {
+        overflow: hidden;
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        background: rgba(17, 24, 39, 0.8);
+    }
+    .pos-product-image {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 130px;
+        padding: 8px;
+        overflow: hidden;
+        background: rgba(148, 163, 184, 0.08);
+        color: var(--muted);
+    }
+    .pos-product-image img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: block;
+    }
+    .store-stock {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        padding: 5px 10px;
+        border-radius: 999px;
+        background: var(--success);
+        color: #052e16;
+        font-size: 0.8rem;
+        font-weight: 800;
+    }
+    .store-stock.out-of-stock { background: var(--danger); color: #fff; }
+    .pos-product-info { display: grid; gap: 9px; padding: 14px; }
+    .pos-product-info h2 { margin: 0 0 5px; font-size: 1rem; }
+    .pos-product-info p { margin: 0 0 4px; color: var(--muted); font-size: 0.84rem; }
+    .pos-product-info > strong { color: #93c5fd; }
+    .pos-product-info form { gap: 9px; }
+    .pos-product-info .field { gap: 5px; }
+    .pos-product-info .field span, .pos-quantity-form .field span { color: var(--muted); font-size: 0.8rem; }
+    .pos-product-info .btn:disabled { cursor: not-allowed; opacity: 0.5; }
+    .pos-summary { position: sticky; top: 18px; }
+    .pos-summary-heading, .pos-cart-line-heading {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 12px;
+    }
+    .pos-summary-heading h2 { margin-bottom: 0; }
+    .pos-summary-heading .eyebrow { margin-bottom: 6px; }
+    .pos-cart-lines { display: grid; gap: 12px; margin-top: 18px; }
+    .pos-cart-line {
+        display: grid;
+        gap: 10px;
+        padding: 13px;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        background: rgba(17, 24, 39, 0.55);
+    }
+    .pos-cart-line-heading > div { display: grid; gap: 4px; }
+    .pos-cart-line-heading > strong { white-space: nowrap; }
+    .pos-quantity-form { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 8px; }
+    .pos-quantity-form .field { gap: 5px; }
+    .pos-quantity-form .btn { padding: 10px 12px; }
+    .pos-totals { display: grid; gap: 10px; margin-top: 18px; }
+    .pos-total-options { display: grid; gap: 10px; margin-top: 16px; }
+    .pos-checkout { display: grid; gap: 12px; margin-top: 16px; }
+    .pos-tax-toggle { display: flex; align-items: center; gap: 9px; color: var(--muted); }
+    .pos-tax-toggle input { width: auto; accent-color: var(--primary); }
+    .pos-totals > div { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); }
+    .pos-totals strong { color: #e2e8f0; text-align: right; }
+    .pos-totals .pos-grand-total {
+        padding-top: 12px;
+        border-top: 1px solid var(--border);
+        color: #f8fafc;
+        font-weight: 800;
+    }
+    .pos-totals .pos-grand-total strong { color: #fcd34d; font-size: 1.25rem; }
+    @media (max-width: 900px) {
+        .pos-layout { grid-template-columns: 1fr; }
+        .pos-summary { position: static; }
+    }
+    @media (max-width: 650px) {
+        .pos-search { grid-template-columns: 1fr; }
+    }
+</style>
+{% endblock %}

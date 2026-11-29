@@ -1,0 +1,14 @@
+<nav class="store-subnav" aria-label="Navegación de tienda">
+    <a href="{% url 'store:catalog' %}" class="store-subnav-link {% if request.resolver_match.url_name == 'catalog' %}is-active{% endif %}">Catálogo</a>
+    {% if es_admin_operativo %}
+        <a href="{% url 'store:pos' %}" class="store-subnav-link {% if request.resolver_match.url_name == 'pos' %}is-active{% endif %}">Punto de venta</a>
+        <a href="{% url 'store:client_requests' %}" class="store-subnav-link {% if request.resolver_match.url_name == 'client_requests' %}is-active{% endif %}">Solicitudes tienda</a>
+        {% if rol_actual == 'ADMIN' %}
+            <a href="{% url 'store:inventory_list' %}" class="store-subnav-link {% if request.resolver_match.url_name == 'inventory_list' %}is-active{% endif %}">Inventario</a>
+            <a href="{% url 'store:inventory_import' %}" class="store-subnav-link {% if request.resolver_match.url_name == 'inventory_import' %}is-active{% endif %}">Importar inventario</a>
+        {% endif %}
+    {% elif rol_actual == 'CLIENTE' %}
+        <a href="{% url 'store:client_cart' %}" class="store-subnav-link {% if request.resolver_match.url_name == 'client_cart' %}is-active{% endif %}">Mi carrito</a>
+        <a href="{% url 'store:client_orders' %}" class="store-subnav-link {% if request.resolver_match.url_name == 'client_orders' %}is-active{% endif %}">Mis solicitudes</a>
+    {% endif %}
+</nav>

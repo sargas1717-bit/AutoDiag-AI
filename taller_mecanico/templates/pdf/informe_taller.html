@@ -159,7 +159,28 @@
             {% endfor %}
         </tbody>
     </table>
-    <p><strong>Total: ${{ total_presupuesto }}</strong></p>
+    <h3>Repuestos de inventario</h3>
+    <table class="table">
+        <thead>
+            <tr><th>Producto</th><th>SKU</th><th>Cantidad</th><th>Precio unitario</th><th>Subtotal</th><th>Estado</th></tr>
+        </thead>
+        <tbody>
+            {% for item in items_tienda %}
+                <tr>
+                    <td>{{ item.description_snapshot }}</td>
+                    <td>{{ item.sku_snapshot }}</td>
+                    <td>{{ item.quantity }}</td>
+                    <td>${{ item.unit_price }}</td>
+                    <td>${{ item.line_total }}</td>
+                    <td>{{ item.get_approval_status_display }}</td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="6">Sin repuestos de inventario.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    <p><strong>Total estimado (incluye pendientes): ${{ total_presupuesto }}</strong></p>
+    <p><strong>Importe cobrable (solo partidas aprobadas): ${{ importe_cobrable }}</strong></p>
 
     <div class="footer">
         <p>AutoDiag AI · Documento generado automáticamente. Las probabilidades son orientativas y no sustituyen la inspección técnica.</p>

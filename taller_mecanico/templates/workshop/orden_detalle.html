@@ -166,10 +166,11 @@
                             {% endfor %}
                         </tbody>
                     </table>
-                    <p class="subtitle" style="margin-top: 12px;">Total: <strong>${{ total_presupuesto|floatformat:2 }}</strong></p>
                 {% else %}
                     <p class="empty">Todavía no hay ítems de presupuesto.</p>
                 {% endif %}
+                <p class="subtitle" style="margin-top: 12px;">Total estimado (incluye pendientes): <strong>${{ total_presupuesto|floatformat:2 }}</strong></p>
+                <p class="subtitle">Importe cobrable (solo partidas aprobadas): <strong>${{ importe_cobrable|floatformat:2 }}</strong></p>
 
                 {% if form_item %}
                     <h3 style="margin-top: 20px;">Agregar ítem</h3>
@@ -184,6 +185,77 @@
                         {% endfor %}
                         <button class="btn secondary" type="submit">Agregar</button>
                     </form>
+                {% endif %}
+
+                <h3 style="margin-top: 28px;">Repuestos físicos del inventario</h3>
+                {% if store_items %}
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr><th>Producto</th><th>Cantidad</th><th>Precio histórico</th><th>Estado</th><th>Subtotal</th><th>Decisión</th></tr>
+                            </thead>
+                            <tbody>
+                                {% for item in store_items %}
+                                    <tr>
+                                        <td>{{ item.description_snapshot }} <span class="help">SKU {{ item.sku_snapshot }}</span></td>
+                                        <td>{{ item.quantity }}</td>
+                                        <td>${{ item.unit_price|floatformat:2 }}</td>
+                                        <td>{{ item.get_approval_status_display }}</td>
+                                        <td>${{ item.line_total|floatformat:2 }}</td>
+                                        <td>
+                                            {% if es_cliente_dueno and item.approval_status == "pending_customer" %}
+                                                <div class="button-row">
+                                                    <form method="post" action="{% url 'store:decide_repair_product' item.order.pk item.pk 'approved' %}">
+                                                        {% csrf_token %}
+                                                        <button class="btn primary" type="submit">Aprobar</button>
+                                                    </form>
+                                                    <form method="post" action="{% url 'store:decide_repair_product' item.order.pk item.pk 'rejected' %}">
+                                                        {% csrf_token %}
+                                                        <button class="btn secondary" type="submit">Rechazar</button>
+                                                    </form>
+                                                </div>
+                                            {% else %}
+                                                <span class="help">—</span>
+                                            {% endif %}
+                                        </td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                {% else %}
+                    <p class="empty">Todavía no se han propuesto repuestos del inventario.</p>
+                {% endif %}
+
+                {% if puede_proponer_repuesto %}
+                    <h3 style="margin-top: 20px;">Consultar existencias y proponer repuestos</h3>
+                    {% if repair_products %}
+                        <div class="repair-product-grid">
+                            {% for product in repair_products %}
+                                <article class="repair-product">
+                                    <div>
+                                        <strong>{{ product.name }}</strong>
+                                        <p class="help">{{ product.category.name }} · SKU {{ product.sku }}</p>
+                                        <p class="help">Disponible en {{ orden.taller.nombre }}: {{ product.repair_available }} {{ product.get_unit_display }}</p>
+                                    </div>
+                                    <strong>${{ product.sale_price|floatformat:2 }}</strong>
+                                    <form method="post" action="{% url 'store:propose_repair_product' orden.pk product.pk %}">
+                                        {% csrf_token %}
+                                        <label class="field">
+                                            <span>Cantidad</span>
+                                            <input type="number" name="quantity" min="0.001" step="0.001" value="1">
+                                        </label>
+                                        <button class="btn secondary" type="submit" {% if product.repair_available <= 0 %}disabled{% endif %}>
+                                            Enviar al cliente
+                                        </button>
+                                    </form>
+                                </article>
+                            {% endfor %}
+                        </div>
+                    {% else %}
+                        <p class="empty">No hay productos activos para consultar.</p>
+                    {% endif %}
+                    <p class="help">El cliente debe aprobar cada repuesto antes de descontar existencias.</p>
                 {% endif %}
             </div>
         </section>
@@ -319,10 +391,30 @@
         });
 
         const hashSection = window.location.hash.substring(1);
-        if (hashSection === 'chat' || hashSection === 'evidencias' || hashSection === 'diagnostico') {
+        if (hashSection === 'chat' || hashSection === 'evidencias' || hashSection === 'diagnostico' || hashSection === 'presupuesto') {
             activate(hashSection);
             document.getElementById(hashSection).scrollIntoView({ block: 'start' });
         }
     })();
 </script>
+<style>
+    .repair-product-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+        gap: 12px;
+        margin-top: 14px;
+    }
+    .repair-product {
+        display: grid;
+        gap: 10px;
+        padding: 14px;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        background: rgba(17, 24, 39, 0.65);
+    }
+    .repair-product p { margin: 4px 0; }
+    .repair-product .field { gap: 6px; }
+    .repair-product .field span { color: var(--muted); font-size: 0.82rem; }
+    .repair-product button:disabled { cursor: not-allowed; opacity: 0.5; }
+</style>
 {% endblock %}

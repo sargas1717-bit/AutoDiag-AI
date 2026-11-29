@@ -11,12 +11,19 @@ def construir_pdf(orden):
     from xhtml2pdf import pisa
 
     analisis = orden.analisis_ia.order_by('-creado_en', '-pk').first()
+    items_tienda = [
+        item
+        for store_order in orden.store_orders.prefetch_related('items').all()
+        for item in store_order.items.all()
+    ]
     contexto = {
         'orden': orden,
         'analisis': analisis,
         'evidencias': orden.evidencias.all(),
         'items_presupuesto': orden.items_presupuesto.all(),
+        'items_tienda': items_tienda,
         'total_presupuesto': orden.total_presupuesto,
+        'importe_cobrable': orden.importe_cobrable,
         'fecha_generacion': timezone.localtime(),
     }
     html = render_to_string('pdf/informe_taller.html', contexto)

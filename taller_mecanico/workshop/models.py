@@ -1,11 +1,13 @@
 import uuid
 from datetime import timedelta
+from decimal import Decimal
 
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import IntegrityError, models, transaction
+from django.db.models import Sum
 from django.utils import timezone
 
 
@@ -230,6 +232,20 @@ class OrdenFalla(models.Model):
     @property
     def total_presupuesto(self):
         return sum((item.subtotal for item in self.items_presupuesto.all()), 0)
+
+    @property
+    def importe_cobrable(self):
+        manual_total = sum(
+            (
+                item.subtotal
+                for item in self.items_presupuesto.filter(aprobado_cliente=True)
+            ),
+            Decimal('0.00'),
+        )
+        store_total = self.store_orders.filter(
+            origin='repair',
+        ).aggregate(total=Sum('total'))['total'] or Decimal('0.00')
+        return manual_total + store_total
 
     @property
     def token_vigente(self):

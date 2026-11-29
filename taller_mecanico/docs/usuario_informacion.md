@@ -63,10 +63,10 @@ Cambie estas contraseñas antes de cualquier despliegue real.
 
 ## 5. Roles y permisos
 
-- **ADMIN**: acceso completo, incluido el admin de Django y la regeneración de tokens públicos.
-- **ASESOR**: gestión operativa de órdenes, clientes, presupuestos, PDF y distribución; sin admin de Django.
-- **MECANICO**: solo órdenes asignadas; puede cambiar estado, registrar evidencias y gestionar presupuesto.
-- **CLIENTE**: solo sus propias órdenes; puede consultar el seguimiento público y aprobar ítems del presupuesto.
+- **ADMIN**: acceso completo, incluido el admin de Django (`/admin/`), la regeneración de tokens públicos, administración de catálogo (`ProductCategory`, `Product`), existencias por taller, configuración de IVA por sede, POS, revisión de solicitudes y cobros.
+- **ASESOR**: gestión operativa de órdenes, clientes, presupuestos, PDF, distribución, punto de venta (`/store/pos/`), revisión de solicitudes de tienda (`/store/solicitudes/`) y cobros; sin admin de Django ni permisos de almacén (no crea/edita productos, IVA ni movimientos manuales).
+- **MECANICO**: solo órdenes asignadas; puede cambiar estado, registrar evidencias, gestionar presupuesto, consultar existencias del catálogo (`/store/`) y proponer repuestos de tienda en órdenes activas asignadas. No puede editar catálogo, precios, stock ni cobrar.
+- **CLIENTE**: solo sus propias órdenes; puede consultar el seguimiento público, aprobar o rechazar ítems del presupuesto y repuestos propuestos, consultar el catálogo (`/store/`), usar su carrito (`/store/carrito/`) y enviar solicitudes de compra (`/store/mis-solicitudes/`).
 
 Las órdenes walk-in permiten registrar un cliente sin cuenta con nombre y teléfono.
 
@@ -143,7 +143,46 @@ Cada intento se registra en `EnvioReportes` con estado `Pendiente`, `Enviado` o 
 
 Para Telegram: cree un bot con `@BotFather`, copie el token y obtenga el chat ID escribiendo al bot o consultando `getUpdates`.
 
-## 10. Problemas comunes
+## 10. Tienda, inventario y punto de venta (POS)
+
+### Catálogo y stock por sede
+
+- **Ruta**: `/store/` (accesible para `ADMIN`, `ASESOR`, `MECANICO` y `CLIENTE`).
+- Permite buscar por nombre, fabricante, SKU o categoría, filtrar por favoritos (`?favorites=1`) y seleccionar el taller/sede (`?workshop=<id>`).
+- Las existencias (`WorkshopStock`) están aisladas por taller; cada producto tiene un registro independiente por sede.
+
+### Administración de stock, catálogo e IVA
+
+- Exclusiva para **ADMIN** desde `/admin/`:
+  - `ProductCategory` y `Product`: alta y edición de categorías, productos, SKU único y precio de venta.
+  - `WorkshopTaxConfiguration`: configuración del porcentaje de IVA por taller.
+  - `WorkshopStock`, `InventoryMovement`, `Order` y `OrderItem`: consulta en modo solo lectura de existencias, movimientos auditables (ingreso, ajuste, consumo, venta, devolución) y órdenes históricas.
+- `ASESOR`, `MECANICO` y `CLIENTE` no tienen permisos para modificar productos, precios, IVA ni movimientos de almacén.
+
+### Carrito y solicitud de compra del cliente
+
+1. El **CLIENTE** agrega productos disponibles de una misma sede desde `/store/` a su carrito (`/store/carrito/`).
+2. Al enviar el carrito (`/store/carrito/enviar/`), se crea una solicitud en estado pendiente de aprobación (`PENDING_APPROVAL`) sin descontar stock todavía. El cliente puede consultar sus solicitudes en `/store/mis-solicitudes/`.
+3. **ADMIN** o **ASESOR** revisan la solicitud en `/store/solicitudes/`, aprobando o rechazando cada línea individualmente.
+4. Una vez aprobada la solicitud (`APPROVED`), **ADMIN** o **ASESOR** ejecutan el cobro (`/store/solicitudes/<order_id>/cobrar/`), lo que marca la orden como pagada (`PAID`), registra usuario y fecha de cobro y descuenta el stock de la sede una sola vez.
+
+### Punto de venta (POS), IVA y cierre de cobros
+
+- **Ruta**: `/store/pos/` (solo **ADMIN** y **ASESOR**).
+- Permite seleccionar sede, buscar productos con stock disponible, ajustar cantidades en el panel lateral, aplicar descuento y marcar o desmarcar la exoneración de IVA (`tax_exempt`).
+- El IVA se calcula usando el porcentaje configurado en `WorkshopTaxConfiguration` para la sede (o `0.00%` si no existe configuración). La orden guarda una instantánea histórica de `subtotal`, `discount`, `iva_percentage`, `tax_exempt`, `tax_amount` y `total`.
+- Al cobrar (`/store/pos/cobrar/`), se registra la venta directa como `PAID` con usuario y fecha de cobro y se deduce el inventario de forma atómica (sin permitir stock negativo).
+
+### Repuestos de tienda en órdenes de reparación
+
+1. En órdenes de reparación activas asignadas, el **MECANICO** puede consultar existencias y proponer productos de la tienda desde el detalle de la orden (`/workshop/orden/<id>/`).
+2. Cada línea propuesta queda pendiente de decisión del cliente (`PENDING`), sin descontar stock ni sumarse al importe cobrable.
+3. El **CLIENTE** propietario de la orden aprueba o rechaza cada línea desde `/workshop/orden/<id>/#presupuesto`.
+   - Si **aprueba**: se descuenta el stock del taller de la orden y se registra un único movimiento de inventario de tipo consumo.
+   - Si **rechaza**: no se afecta el stock ni el importe.
+4. El importe cobrable de la reparación suma por separado las partidas manuales aprobadas del presupuesto y las líneas de tienda aprobadas, sin duplicar líneas ni modificar el estimado original.
+
+## 11. Problemas comunes
 
 - **No se genera PDF**: revise `xhtml2pdf` instalado y ejecute las pruebas.
 - **No hay transcripción**: configure `OPENAI_API_KEY` o utilice la narrativa escrita.
@@ -152,7 +191,7 @@ Para Telegram: cree un bot con `@BotFather`, copie el token y obtenga el chat ID
 - **Migraciones pendientes**: ejecute `python manage.py migrate`.
 - **Datos demo dañados**: use una base limpia o actualice los vehículos/talleres existentes desde el admin.
 
-## 11. Producción
+## 12. Producción
 
 - Use `DJANGO_DEBUG=0` y una `DJANGO_SECRET_KEY` robusta.
 - Sirva archivos media y estáticos desde el servidor web, no desde Django.

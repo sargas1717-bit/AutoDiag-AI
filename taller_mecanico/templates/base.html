@@ -106,6 +106,47 @@
             transform: translateY(-1px);
         }
 
+        .nav a.nav-icon-link {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 40px;
+            height: 40px;
+            padding: 0;
+        }
+
+        .nav a.nav-icon-link svg {
+            width: 18px;
+            height: 18px;
+            display: block;
+        }
+
+        .store-subnav {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 18px;
+        }
+
+        .store-subnav-link {
+            text-decoration: none;
+            color: #dbeafe;
+            background: rgba(15, 23, 42, 0.72);
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            padding: 8px 16px;
+            font-size: 0.88rem;
+            font-weight: 600;
+            transition: all 0.2s ease;
+        }
+
+        .store-subnav-link:hover,
+        .store-subnav-link.is-active {
+            background: linear-gradient(135deg, var(--primary), var(--primary-strong));
+            color: #111827;
+            border-color: transparent;
+        }
+
         .nav-group {
             position: relative;
         }
@@ -585,6 +626,14 @@
             <a href="{% url 'home' %}">Inicio</a>
             {% if user.is_authenticated %}
                 <a href="{% url 'dashboard' %}">Panel</a>
+                <a href="{% url 'store:catalog' %}" class="nav-icon-link" title="Tienda" aria-label="Tienda">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 9l1.5-5h15L21 9" />
+                        <path d="M4 9v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9" />
+                        <path d="M9 20v-6h6v6" />
+                        <path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0" />
+                    </svg>
+                </a>
                 {% if es_admin_operativo %}
                     {% if rol_actual == 'ADMIN' %}
                         <details class="nav-group">

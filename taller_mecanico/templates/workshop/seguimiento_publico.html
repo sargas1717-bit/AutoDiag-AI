@@ -47,9 +47,10 @@
                 {% endfor %}
             </tbody>
         </table>
-        <p class="subtitle" style="margin-top: 12px;">Total: <strong>${{ total_presupuesto|floatformat:2 }}</strong></p>
+        <p class="subtitle" style="margin-top: 12px;">Total estimado (incluye pendientes): <strong>${{ total_presupuesto|floatformat:2 }}</strong></p>
     {% else %}
         <p class="empty">El presupuesto todavía no está disponible.</p>
     {% endif %}
+    <p class="subtitle">Importe cobrable (solo partidas aprobadas): <strong>${{ importe_cobrable|floatformat:2 }}</strong></p>
 </div>
 {% endblock %}

@@ -1,0 +1,263 @@
+{% extends "base.html" %}
+
+{% block title %}Lista de inventario | AutoDiag AI{% endblock %}
+
+{% block content %}
+{% include "store/_subnav.html" %}
+<section class="hero">
+    <div>
+        <span class="eyebrow">Almacén</span>
+        <h1>Lista de inventario</h1>
+        <p class="subtitle">Añade productos nuevos, edita filas individualmente o en lote, y descarga respaldos en formato Excel (Venezuela).</p>
+    </div>
+    {% if selected_workshop %}
+        <div>
+            <a class="btn secondary" href="{% url 'store:inventory_export' %}?workshop={{ selected_workshop.pk }}">
+                Descargar respaldo (.csv)
+            </a>
+        </div>
+    {% endif %}
+</section>
+
+{% if selected_workshop %}
+<section class="card store-inventory-card">
+    <details class="inv-add-details">
+        <summary class="btn primary">+ Añadir producto al inventario</summary>
+        <form method="post" action="{% url 'store:inventory_create' %}" class="inv-add-grid">
+            {% csrf_token %}
+            <input type="hidden" name="workshop" value="{{ selected_workshop.pk }}">
+            <input type="hidden" name="q" value="{{ search_query }}">
+            <label class="field">
+                <span>SKU *</span>
+                <input type="text" name="sku" placeholder="Ej. ACE-15W40-02" required>
+            </label>
+            <label class="field">
+                <span>Nombre *</span>
+                <input type="text" name="name" placeholder="Nombre del producto" required>
+            </label>
+            <label class="field">
+                <span>Marca / Fabricante</span>
+                <input type="text" name="manufacturer" placeholder="Ej. Shell">
+            </label>
+            <label class="field">
+                <span>Categoría</span>
+                <select name="category">
+                    <option value="">-- Seleccionar --</option>
+                    {% for cat in categories %}
+                        <option value="{{ cat.pk }}">{{ cat.name }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label class="field">
+                <span>O crear nueva categoría</span>
+                <input type="text" name="new_category" placeholder="Opcional si no existe">
+            </label>
+            <label class="field">
+                <span>Precio ($) *</span>
+                <input type="text" name="sale_price" placeholder="12,50" required>
+            </label>
+            <label class="field">
+                <span>Unidad</span>
+                <select name="unit">
+                    {% for unit_val, unit_label in unit_choices %}
+                        <option value="{{ unit_val }}">{{ unit_label }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label class="field">
+                <span>Existencia inicial</span>
+                <input type="text" name="quantity" value="0,000">
+            </label>
+            <label class="inv-fav-toggle">
+                <input type="checkbox" name="is_favorite">
+                <span>Marcar como favorito</span>
+            </label>
+            <div class="inv-add-submit">
+                <button class="btn primary" type="submit">Agregar producto</button>
+            </div>
+        </form>
+    </details>
+</section>
+{% endif %}
+
+<section class="card store-inventory-card">
+    <form method="get" class="store-search">
+        <label class="field">
+            <span>Taller / Sede</span>
+            <select name="workshop">
+                {% for workshop in workshops %}
+                    <option value="{{ workshop.pk }}" {% if selected_workshop and selected_workshop.pk == workshop.pk %}selected{% endif %}>
+                        {{ workshop.nombre }}
+                    </option>
+                {% endfor %}
+            </select>
+        </label>
+        <label class="field store-query">
+            <span>Buscar</span>
+            <input type="search" name="q" value="{{ search_query }}" placeholder="SKU, nombre, marca o categoría">
+        </label>
+        <button class="btn primary" type="submit">Filtrar</button>
+    </form>
+
+    {% if not selected_workshop %}
+        <p class="empty">No hay talleres activos para consultar el inventario.</p>
+    {% elif products %}
+        <form id="inv-bulk-form" method="post" action="{% url 'store:inventory_bulk_update' %}">
+            {% csrf_token %}
+            <input type="hidden" name="workshop" value="{{ selected_workshop.pk }}">
+            <input type="hidden" name="q" value="{{ search_query }}">
+
+            <div class="inv-bulk-bar">
+                <button class="btn primary" type="submit" name="action" value="save_selected">Guardar seleccionados</button>
+                <button class="btn secondary" type="submit" name="action" value="save_all">Guardar todo ({{ products|length }})</button>
+                <button class="btn secondary inv-danger-btn" type="submit" name="action" value="deactivate_selected" onclick="return confirm('¿Desactivar los productos seleccionados del catálogo?');">Desactivar seleccionados</button>
+            </div>
+
+            <div class="table-wrap" style="margin-top: 14px;">
+                <table class="table inv-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 34px; text-align: center;">
+                                <input type="checkbox" id="inv-select-all" aria-label="Seleccionar todos" style="width: auto;">
+                            </th>
+                            <th>SKU</th>
+                            <th>Nombre</th>
+                            <th>Marca / Fabricante</th>
+                            <th>Categoría</th>
+                            <th>Precio ($)</th>
+                            <th>Unidad</th>
+                            <th>Existencia</th>
+                            <th>Fav</th>
+                            <th>Acción</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for product in products %}
+                            <tr class="{% if product.selected_stock <= 0 %}inv-row-empty{% endif %}">
+                                <td style="text-align: center;">
+                                    <input type="hidden" name="row_ids" value="{{ product.pk }}">
+                                    <input type="checkbox" name="selected_ids" value="{{ product.pk }}" class="inv-row-check" aria-label="Seleccionar {{ product.sku }}" style="width: auto;">
+                                </td>
+                                <td><code>{{ product.sku }}</code></td>
+                                <td>
+                                    <input type="text" name="name_{{ product.pk }}" value="{{ product.name }}" required aria-label="Nombre {{ product.sku }}">
+                                </td>
+                                <td>
+                                    <input type="text" name="manufacturer_{{ product.pk }}" value="{{ product.manufacturer }}" placeholder="Sin marca" aria-label="Marca {{ product.sku }}">
+                                </td>
+                                <td>
+                                    <select name="category_{{ product.pk }}" aria-label="Categoría {{ product.sku }}">
+                                        {% for cat in categories %}
+                                            <option value="{{ cat.pk }}" {% if product.category_id == cat.pk %}selected{% endif %}>{{ cat.name }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </td>
+                                <td>
+                                    <input type="text" name="sale_price_{{ product.pk }}" value="{{ product.sale_price }}" class="inv-num" required aria-label="Precio {{ product.sku }}">
+                                </td>
+                                <td>
+                                    <select name="unit_{{ product.pk }}" aria-label="Unidad {{ product.sku }}">
+                                        {% for unit_val, unit_label in unit_choices %}
+                                            <option value="{{ unit_val }}" {% if product.unit == unit_val %}selected{% endif %}>{{ unit_label }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </td>
+                                <td>
+                                    <input type="text" name="quantity_{{ product.pk }}" value="{{ product.selected_stock }}" class="inv-num" required aria-label="Existencia {{ product.sku }}">
+                                </td>
+                                <td style="text-align: center;">
+                                    <input type="checkbox" name="is_favorite_{{ product.pk }}" {% if product.is_favorite %}checked{% endif %} aria-label="Favorito {{ product.sku }}" style="width: auto;">
+                                </td>
+                                <td>
+                                    <button class="btn primary inv-save" type="submit" name="single_id" value="{{ product.pk }}">Guardar</button>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </form>
+    {% else %}
+        <p class="empty">No hay productos registrados que coincidan con el filtro.</p>
+    {% endif %}
+</section>
+
+<script>
+    (function () {
+        const selectAll = document.getElementById('inv-select-all');
+        if (!selectAll) return;
+        selectAll.addEventListener('change', function () {
+            document.querySelectorAll('.inv-row-check').forEach(function (cb) {
+                cb.checked = selectAll.checked;
+            });
+        });
+    })();
+</script>
+
+<style>
+    .store-inventory-card { margin-top: 20px; }
+    .inv-add-details > summary {
+        display: inline-block;
+        list-style: none;
+        cursor: pointer;
+    }
+    .inv-add-details > summary::-webkit-details-marker { display: none; }
+    .inv-add-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: 12px;
+        margin-top: 16px;
+        padding-top: 16px;
+        border-top: 1px solid var(--border);
+        align-items: end;
+    }
+    .inv-fav-toggle {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--muted);
+        padding-bottom: 10px;
+    }
+    .inv-fav-toggle input { width: auto; accent-color: var(--primary); }
+    .inv-add-submit { display: flex; align-items: end; }
+    .store-search {
+        display: grid;
+        grid-template-columns: minmax(180px, 0.8fr) minmax(220px, 2fr) auto;
+        gap: 12px;
+        align-items: end;
+    }
+    .inv-bulk-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 18px;
+        padding-top: 14px;
+        border-top: 1px solid var(--border);
+    }
+    .inv-danger-btn {
+        border-color: rgba(239, 68, 68, 0.45);
+        color: #fecaca;
+    }
+    .inv-table input[type="text"],
+    .inv-table select {
+        padding: 7px 9px;
+        font-size: 0.86rem;
+        min-width: 110px;
+    }
+    .inv-table input.inv-num {
+        width: 90px;
+        min-width: 80px;
+        text-align: right;
+    }
+    .inv-save {
+        padding: 7px 12px;
+        font-size: 0.84rem;
+    }
+    .inv-row-empty {
+        background: rgba(239, 68, 68, 0.06);
+    }
+    @media (max-width: 650px) {
+        .store-search { grid-template-columns: 1fr; }
+    }
+</style>
+{% endblock %}
