@@ -85,7 +85,7 @@ def _require_cashier(user):
         raise PermissionDenied
 
 
-def _collect_approved_order(order, user):
+def _collect_approved_order(order, user, payments=None):
     if order.status != Order.Status.APPROVED:
         raise ValidationError('Solo se pueden cobrar órdenes aprobadas.')
     if order.origin not in (
@@ -112,6 +112,11 @@ def _collect_approved_order(order, user):
         'total',
         'updated_at',
     ])
+
+    from .billing import issue_store_order_factura
+
+    issue_store_order_factura(order=order, user=user, payments=payments)
+
     for item in items:
         if item.stock_debited_at:
             continue
@@ -140,7 +145,7 @@ def _collect_approved_order(order, user):
 
 
 @transaction.atomic
-def collect_client_order(*, order_id, user):
+def collect_client_order(*, order_id, user, payments=None):
     _require_cashier(user)
     try:
         order = Order.objects.select_for_update().get(
@@ -149,7 +154,7 @@ def collect_client_order(*, order_id, user):
         )
     except Order.DoesNotExist as exc:
         raise ValidationError('La solicitud de compra no existe.') from exc
-    return _collect_approved_order(order, user)
+    return _collect_approved_order(order, user, payments=payments)
 
 
 @transaction.atomic
@@ -161,6 +166,7 @@ def create_direct_sale(
     discount=Decimal('0.00'),
     tax_exempt=False,
     customer=None,
+    payments=None,
 ):
     _require_cashier(user)
     if not cart_items:
@@ -230,7 +236,7 @@ def create_direct_sale(
         'updated_at',
     ])
 
-    return _collect_approved_order(order, user)
+    return _collect_approved_order(order, user, payments=payments)
 
 
 class InsufficientStockError(ValidationError):
@@ -266,7 +272,11 @@ def _validate_movement_permission(user, movement_type):
         if role not in (PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR):
             raise PermissionDenied
     elif movement_type == InventoryMovement.MovementType.REPAIR_CONSUMPTION:
-        if role != PerfilUsuario.Rol.CLIENTE:
+        if role not in (
+            PerfilUsuario.Rol.CLIENTE,
+            PerfilUsuario.Rol.ADMIN,
+            PerfilUsuario.Rol.ASESOR,
+        ):
             raise PermissionDenied
 
 
@@ -293,7 +303,12 @@ def _validate_order_item(stock, movement_type, order_item, user, repair_order):
 
     if movement_type == InventoryMovement.MovementType.REPAIR_CONSUMPTION:
         repair_order = item.order.repair_order
-        if not repair_order or repair_order.cliente_id != user.pk:
+        if not repair_order:
+            raise PermissionDenied
+        if repair_order.cliente_id:
+            if repair_order.cliente_id != user.pk:
+                raise PermissionDenied
+        elif rol_de(user) not in (PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR):
             raise PermissionDenied
     elif repair_order and item.order.repair_order_id != repair_order.pk:
         raise ValidationError('La orden de reparación no coincide con la línea.')
@@ -373,7 +388,17 @@ def record_inventory_movement(
 
 
 @transaction.atomic
-def create_client_order(*, user, workshop, cart_items):
+def create_client_order(
+    *,
+    user,
+    workshop,
+    cart_items,
+    reported_payment_method='',
+    reported_payment_reference='',
+    reported_payment_note='',
+    reported_company_account=None,
+    reported_receipt_image=None,
+):
     if not user or not user.is_authenticated or rol_de(user) != PerfilUsuario.Rol.CLIENTE:
         raise PermissionDenied
     if not cart_items:
@@ -389,6 +414,11 @@ def create_client_order(*, user, workshop, cart_items):
         origin=Order.Origin.CLIENT_REQUEST,
         status=Order.Status.PENDING_APPROVAL,
         iva_percentage=tax_percentage,
+        reported_payment_method=reported_payment_method,
+        reported_payment_reference=reported_payment_reference[:80],
+        reported_payment_note=reported_payment_note[:200],
+        reported_company_account=reported_company_account,
+        reported_receipt_image=reported_receipt_image or '',
     )
 
     for product_id, quantity in cart_items.items():
@@ -489,6 +519,105 @@ def review_client_order_item(*, order_id, item_id, decision, user):
 
 
 @transaction.atomic
+def client_add_repair_item(*, repair_order_id, product_id, quantity, user):
+    """Allow the owning client to directly add an in-stock store product to their repair order."""
+    if not user or not user.is_authenticated or rol_de(user) != PerfilUsuario.Rol.CLIENTE:
+        raise PermissionDenied
+
+    try:
+        repair_order = (
+            OrderRepairModel.objects.select_for_update()
+            .select_related('taller', 'cliente')
+            .get(pk=repair_order_id)
+        )
+    except OrderRepairModel.DoesNotExist as exc:
+        raise ValidationError('La orden de reparación no existe.') from exc
+    if repair_order.cliente_id != user.pk:
+        raise PermissionDenied
+    if repair_order.estado == 'ENTREGADO':
+        raise ValidationError('No se pueden agregar repuestos a una orden entregada.')
+
+    try:
+        amount = Decimal(str(quantity))
+        product = Product.objects.get(pk=product_id, is_active=True)
+    except (InvalidOperation, Product.DoesNotExist) as exc:
+        raise ValidationError('El producto o la cantidad no son válidos.') from exc
+    if not amount.is_finite() or amount <= 0:
+        raise ValidationError({'quantity': 'La cantidad debe ser mayor que cero.'})
+
+    stock = WorkshopStock.objects.filter(
+        product=product,
+        workshop=repair_order.taller,
+    ).first()
+    if not stock or stock.quantity < amount:
+        raise InsufficientStockError(
+            f'No hay existencia suficiente de {product.name} en este taller.'
+        )
+
+    store_order = (
+        Order.objects.select_for_update()
+        .filter(
+            repair_order=repair_order,
+            origin=Order.Origin.REPAIR,
+            status__in=(Order.Status.PENDING_APPROVAL, Order.Status.APPROVED),
+        )
+        .first()
+    )
+    if not store_order:
+        tax_percentage = WorkshopTaxConfiguration.objects.filter(
+            workshop=repair_order.taller,
+        ).values_list('iva_percentage', flat=True).first() or Decimal('0.00')
+        store_order = Order.objects.create(
+            workshop=repair_order.taller,
+            customer=user,
+            repair_order=repair_order,
+            created_by=user,
+            origin=Order.Origin.REPAIR,
+            status=Order.Status.APPROVED,
+            iva_percentage=tax_percentage,
+        )
+
+    item = OrderItem.objects.create(
+        order=store_order,
+        product=product,
+        sku_snapshot=product.sku,
+        description_snapshot=product.name,
+        quantity=amount,
+        unit_price=product.sale_price,
+        approval_status=OrderItem.ApprovalStatus.APPROVED,
+        decided_by=user,
+        decided_at=timezone.now(),
+    )
+    record_inventory_movement(
+        stock=stock,
+        movement_type=InventoryMovement.MovementType.REPAIR_CONSUMPTION,
+        quantity=amount,
+        reason=f'Repuesto elegido por cliente para orden {repair_order.codigo_orden}',
+        user=user,
+        order_item=item,
+        repair_order=repair_order,
+    )
+    pending = store_order.items.filter(
+        approval_status=OrderItem.ApprovalStatus.PENDING_CUSTOMER,
+    ).exists()
+    store_order.status = (
+        Order.Status.PENDING_APPROVAL if pending else Order.Status.APPROVED
+    )
+    update_order_totals(store_order)
+    store_order.save(update_fields=[
+        'status',
+        'subtotal',
+        'discount',
+        'iva_percentage',
+        'tax_exempt',
+        'tax_amount',
+        'total',
+        'updated_at',
+    ])
+    return item
+
+
+@transaction.atomic
 def propose_repair_item(*, repair_order_id, product_id, quantity, user):
     if not user or not user.is_authenticated:
         raise PermissionDenied
@@ -507,8 +636,6 @@ def propose_repair_item(*, repair_order_id, product_id, quantity, user):
         raise PermissionDenied
     if repair_order.estado == 'ENTREGADO':
         raise ValidationError('No se pueden agregar repuestos a una orden entregada.')
-    if not repair_order.cliente_id:
-        raise ValidationError('La orden debe tener un cliente registrado para aprobar repuestos.')
 
     try:
         amount = Decimal(str(quantity))
@@ -579,7 +706,12 @@ def propose_repair_item(*, repair_order_id, product_id, quantity, user):
 def decide_repair_item(*, order_id, item_id, decision, user):
     if not user or not user.is_authenticated:
         raise PermissionDenied
-    if rol_de(user) != PerfilUsuario.Rol.CLIENTE:
+    role = rol_de(user)
+    if role not in (
+        PerfilUsuario.Rol.CLIENTE,
+        PerfilUsuario.Rol.ADMIN,
+        PerfilUsuario.Rol.ASESOR,
+    ):
         raise PermissionDenied
     if decision not in (
         OrderItem.ApprovalStatus.APPROVED,
@@ -596,11 +728,12 @@ def decide_repair_item(*, order_id, item_id, decision, user):
         item = order.items.select_for_update().get(pk=item_id)
     except (Order.DoesNotExist, OrderItem.DoesNotExist) as exc:
         raise ValidationError('La orden o el repuesto no existe.') from exc
-    if (
-        order.customer_id != user.pk
-        or not order.repair_order
-        or order.repair_order.cliente_id != user.pk
-    ):
+    if not order.repair_order:
+        raise PermissionDenied
+    if order.repair_order.cliente_id:
+        if role != PerfilUsuario.Rol.CLIENTE or order.customer_id != user.pk or order.repair_order.cliente_id != user.pk:
+            raise PermissionDenied
+    elif role not in (PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR):
         raise PermissionDenied
     if order.status != Order.Status.PENDING_APPROVAL:
         raise ValidationError('La solicitud ya no está pendiente de aprobación.')
@@ -645,6 +778,105 @@ def decide_repair_item(*, order_id, item_id, decision, user):
         order.status = Order.Status.CANCELLED
     update_order_totals(order)
     order.save(update_fields=[
+        'status',
+        'subtotal',
+        'discount',
+        'iva_percentage',
+        'tax_exempt',
+        'tax_amount',
+        'total',
+        'updated_at',
+    ])
+    return item
+
+
+@transaction.atomic
+def client_add_repair_item(*, repair_order_id, product_id, quantity, user):
+    """Allow the owning client to directly add an in-stock store product to their repair order."""
+    if not user or not user.is_authenticated or rol_de(user) != PerfilUsuario.Rol.CLIENTE:
+        raise PermissionDenied
+
+    try:
+        repair_order = (
+            OrderRepairModel.objects.select_for_update()
+            .select_related('taller', 'cliente')
+            .get(pk=repair_order_id)
+        )
+    except OrderRepairModel.DoesNotExist as exc:
+        raise ValidationError('La orden de reparación no existe.') from exc
+    if repair_order.cliente_id != user.pk:
+        raise PermissionDenied
+    if repair_order.estado == 'ENTREGADO':
+        raise ValidationError('No se pueden agregar repuestos a una orden entregada.')
+
+    try:
+        amount = Decimal(str(quantity))
+        product = Product.objects.get(pk=product_id, is_active=True)
+    except (InvalidOperation, Product.DoesNotExist) as exc:
+        raise ValidationError('El producto o la cantidad no son válidos.') from exc
+    if not amount.is_finite() or amount <= 0:
+        raise ValidationError({'quantity': 'La cantidad debe ser mayor que cero.'})
+
+    stock = WorkshopStock.objects.filter(
+        product=product,
+        workshop=repair_order.taller,
+    ).first()
+    if not stock or stock.quantity < amount:
+        raise InsufficientStockError(
+            f'No hay existencia suficiente de {product.name} en este taller.'
+        )
+
+    store_order = (
+        Order.objects.select_for_update()
+        .filter(
+            repair_order=repair_order,
+            origin=Order.Origin.REPAIR,
+            status__in=(Order.Status.PENDING_APPROVAL, Order.Status.APPROVED),
+        )
+        .first()
+    )
+    if not store_order:
+        tax_percentage = WorkshopTaxConfiguration.objects.filter(
+            workshop=repair_order.taller,
+        ).values_list('iva_percentage', flat=True).first() or Decimal('0.00')
+        store_order = Order.objects.create(
+            workshop=repair_order.taller,
+            customer=user,
+            repair_order=repair_order,
+            created_by=user,
+            origin=Order.Origin.REPAIR,
+            status=Order.Status.APPROVED,
+            iva_percentage=tax_percentage,
+        )
+
+    item = OrderItem.objects.create(
+        order=store_order,
+        product=product,
+        sku_snapshot=product.sku,
+        description_snapshot=product.name,
+        quantity=amount,
+        unit_price=product.sale_price,
+        approval_status=OrderItem.ApprovalStatus.APPROVED,
+        decided_by=user,
+        decided_at=timezone.now(),
+    )
+    record_inventory_movement(
+        stock=stock,
+        movement_type=InventoryMovement.MovementType.REPAIR_CONSUMPTION,
+        quantity=amount,
+        reason=f'Repuesto elegido por cliente para orden {repair_order.codigo_orden}',
+        user=user,
+        order_item=item,
+        repair_order=repair_order,
+    )
+    pending = store_order.items.filter(
+        approval_status=OrderItem.ApprovalStatus.PENDING_CUSTOMER,
+    ).exists()
+    store_order.status = (
+        Order.Status.PENDING_APPROVAL if pending else Order.Status.APPROVED
+    )
+    update_order_totals(store_order)
+    store_order.save(update_fields=[
         'status',
         'subtotal',
         'discount',

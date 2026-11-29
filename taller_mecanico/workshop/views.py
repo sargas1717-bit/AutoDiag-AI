@@ -22,7 +22,14 @@ from accounts.permissions import (
     rol_de,
 )
 from diagnostico_ia.services import procesar_orden, proveedor_diagnostico
-from store.models import Order as StoreOrder, Product, WorkshopStock
+from store.models import (
+    Factura,
+    Order as StoreOrder,
+    Pago,
+    Product,
+    WorkshopStock,
+    WorkshopTaxConfiguration,
+)
 
 from .forms import (
     AsignarMecanicoForm,
@@ -250,9 +257,24 @@ def orden_detalle(request, orden_id):
     puede_proponer_repuesto = (
         tecnico_asignado
         and orden.estado != 'ENTREGADO'
-        and orden.cliente_id is not None
     )
-    if puede_proponer_repuesto:
+    puede_agregar_repuesto_cliente = (
+        cliente_dueno
+        and orden.estado != 'ENTREGADO'
+    )
+    puede_aprobar_walkin_repuesto = admin_operativo and orden.cliente_id is None
+    factura_orden = (
+        Factura.objects.filter(repair_order=orden)
+        .prefetch_related('pagos')
+        .first()
+    )
+    iva_taller = (
+        WorkshopTaxConfiguration.objects.filter(workshop=orden.taller)
+        .values_list('iva_percentage', flat=True)
+        .first()
+        or Decimal('0.00')
+    )
+    if puede_proponer_repuesto or puede_agregar_repuesto_cliente:
         repair_products = list(
             Product.objects.filter(is_active=True)
             .select_related('category')
@@ -292,6 +314,11 @@ def orden_detalle(request, orden_id):
         'store_items': store_items,
         'repair_products': repair_products,
         'puede_proponer_repuesto': puede_proponer_repuesto,
+        'puede_agregar_repuesto_cliente': puede_agregar_repuesto_cliente,
+        'puede_aprobar_walkin_repuesto': puede_aprobar_walkin_repuesto,
+        'factura_orden': factura_orden,
+        'iva_taller': iva_taller,
+        'payment_methods': Pago.Method.choices,
         'mensaje_form': MensajeOrdenForm(),
         'mensajes': orden.mensajes.select_related('autor').all(),
         'mensajes_no_leidos': mensajes_no_leidos,
@@ -716,6 +743,17 @@ def dashboard(request):
 @rol_requerido(PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR)
 def dashboard_admin(request):
     ordenes = OrdenFalla.objects.select_related('cliente', 'mecanico_asignado')
+    compras_pendientes = (
+        StoreOrder.objects.filter(
+            origin=StoreOrder.Origin.CLIENT_REQUEST,
+            status__in=(
+                StoreOrder.Status.PENDING_APPROVAL,
+                StoreOrder.Status.APPROVED,
+            ),
+        )
+        .select_related('customer', 'workshop')
+        .order_by('-created_at')
+    )
     return render(request, 'dashboard/admin.html', {
         'title': 'Panel de administración',
         'total_ordenes': ordenes.count(),
@@ -724,6 +762,8 @@ def dashboard_admin(request):
         'ordenes_sin_mecanico': ordenes.filter(mecanico_asignado__isnull=True).count(),
         'tecnicos': User.objects.filter(perfil__rol=PerfilUsuario.Rol.MECANICO).count(),
         'ordenes_recientes': ordenes[:8],
+        'compras_pendientes': compras_pendientes[:8],
+        'compras_pendientes_total': compras_pendientes.count(),
         'conteo_estados': [
             (dict(ESTADO_CHOICES)[codigo], ordenes.filter(estado=codigo).count())
             for codigo, _ in ESTADO_CHOICES

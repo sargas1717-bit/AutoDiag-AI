@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load store_extras %}
 
 {% block title %}Punto de venta | AutoDiag AI{% endblock %}
 
@@ -10,9 +11,14 @@
         <h1>Punto de venta</h1>
         <p class="subtitle">Busca repuestos por nombre, fabricante o SKU y prepara la venta para el cliente.</p>
     </div>
-    {% if selected_workshop %}
-        <span class="badge">Sede: {{ selected_workshop.nombre }}</span>
-    {% endif %}
+    <div class="button-row" style="margin-top: 0;">
+        {% if selected_workshop %}
+            <span class="badge">Sede: {{ selected_workshop.nombre }}</span>
+        {% endif %}
+        {% if last_factura_id %}
+            <a class="btn secondary" href="{% url 'store:factura_detail' last_factura_id %}">Ver última factura</a>
+        {% endif %}
+    </div>
 </section>
 
 <section class="pos-layout">
@@ -133,7 +139,7 @@
                         <span>IVA {% if tax_exempt %}(exonerado){% else %}({{ totals.iva_percentage|floatformat:2 }}%){% endif %}</span>
                         <strong>${{ totals.tax_amount|floatformat:2 }}</strong>
                     </div>
-                    <div class="pos-grand-total"><span>Total provisional</span><strong>${{ totals.total|floatformat:2 }}</strong></div>
+                    <div class="pos-grand-total"><span>Total provisional</span><strong>{{ totals.total|usd_bs:exchange_rate }}</strong></div>
                 </div>
                 <p class="help">Al cobrar, se registrará la venta y se descontará la existencia de esta sede.</p>
                 <form method="post" action="{% url 'store:pos_checkout' %}" class="pos-checkout">
@@ -149,6 +155,43 @@
                             {% endfor %}
                         </select>
                     </label>
+                    <label class="field">
+                        <span>Forma de pago</span>
+                        <select name="payment_method">
+                            {% for method_val, method_label in payment_methods %}
+                                <option value="{{ method_val }}">{{ method_label }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Monto ($)</span>
+                        <input type="text" name="payment_amount" value="{{ totals.total|floatformat:2 }}" required>
+                    </label>
+                    <label class="field">
+                        <span>Referencia (opcional)</span>
+                        <input type="text" name="payment_reference" placeholder="Ej. #123456">
+                    </label>
+                    <details>
+                        <summary class="help" style="cursor: pointer;">+ Agregar segundo método (pago mixto)</summary>
+                        <div style="display: grid; gap: 8px; margin-top: 8px;">
+                            <label class="field">
+                                <span>Segunda forma de pago</span>
+                                <select name="payment_method_2">
+                                    {% for method_val, method_label in payment_methods %}
+                                        <option value="{{ method_val }}">{{ method_label }}</option>
+                                    {% endfor %}
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span>Segundo monto ($)</span>
+                                <input type="text" name="payment_amount_2" placeholder="0.00">
+                            </label>
+                            <label class="field">
+                                <span>Segunda referencia</span>
+                                <input type="text" name="payment_reference_2" placeholder="Opcional">
+                            </label>
+                        </div>
+                    </details>
                     <button class="btn primary" type="submit">Cobrar ${{ totals.total|floatformat:2 }}</button>
                 </form>
             {% else %}
@@ -250,7 +293,12 @@
     .pos-product-info .field { gap: 5px; }
     .pos-product-info .field span, .pos-quantity-form .field span { color: var(--muted); font-size: 0.8rem; }
     .pos-product-info .btn:disabled { cursor: not-allowed; opacity: 0.5; }
-    .pos-summary { position: sticky; top: 18px; }
+    .pos-summary {
+        position: sticky;
+        top: 18px;
+        max-height: calc(100vh - 36px);
+        overflow-y: auto;
+    }
     .pos-summary-heading, .pos-cart-line-heading {
         display: flex;
         justify-content: space-between;
@@ -289,7 +337,7 @@
     .pos-totals .pos-grand-total strong { color: #fcd34d; font-size: 1.25rem; }
     @media (max-width: 900px) {
         .pos-layout { grid-template-columns: 1fr; }
-        .pos-summary { position: static; }
+        .pos-summary { position: static; max-height: none; overflow-y: visible; }
     }
     @media (max-width: 650px) {
         .pos-search { grid-template-columns: 1fr; }

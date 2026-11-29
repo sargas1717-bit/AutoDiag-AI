@@ -1741,3 +1741,417 @@ class StoreInventoryListAndBackupTests(TestCase):
         )
         new_prod.refresh_from_db()
         self.assertFalse(new_prod.is_active)
+
+
+class StoreBillingPaymentsAndInvoicesTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        from workshop.models import ItemPresupuestoRepuestos, OrdenFalla, Vehiculo
+
+        cls.workshop = Taller.objects.create(nombre='Sede Central', activo=True)
+        cls.admin = get_user_model().objects.create_user(username='bill-admin')
+        cls.advisor = get_user_model().objects.create_user(username='bill-advisor')
+        cls.mechanic = get_user_model().objects.create_user(username='bill-mechanic')
+        cls.client_user = get_user_model().objects.create_user(
+            username='bill-client',
+            email='cliente@test.com',
+        )
+        cls.other_client = get_user_model().objects.create_user(username='bill-other')
+        for user, role in (
+            (cls.admin, PerfilUsuario.Rol.ADMIN),
+            (cls.advisor, PerfilUsuario.Rol.ASESOR),
+            (cls.mechanic, PerfilUsuario.Rol.MECANICO),
+            (cls.client_user, PerfilUsuario.Rol.CLIENTE),
+            (cls.other_client, PerfilUsuario.Rol.CLIENTE),
+        ):
+            PerfilUsuario.objects.update_or_create(user=user, defaults={'rol': role})
+
+        WorkshopTaxConfiguration.objects.create(
+            workshop=cls.workshop,
+            iva_percentage=Decimal('16.00'),
+        )
+        cls.cat = ProductCategory.objects.create(name='Frenos', is_active=True)
+        cls.product = Product.objects.create(
+            name='Pastilla Cerámica',
+            sku='FRN-001',
+            category=cls.cat,
+            sale_price=Decimal('50.00'),
+        )
+        cls.stock = WorkshopStock.objects.create(
+            product=cls.product,
+            workshop=cls.workshop,
+            quantity=Decimal('10.000'),
+        )
+        cls.vehicle = Vehiculo.objects.create(
+            placa='FAC-100',
+            marca='Ford',
+            modelo='Fiesta',
+            anio=2019,
+            cliente=cls.client_user,
+        )
+        cls.repair_order = OrdenFalla.objects.create(
+            cliente=cls.client_user,
+            taller=cls.workshop,
+            vehiculo=cls.vehicle,
+            kilometraje_ingreso=10000,
+            mecanico_asignado=cls.mechanic,
+        )
+        ItemPresupuestoRepuestos.objects.create(
+            orden=cls.repair_order,
+            tipo='MANO_OBRA',
+            descripcion='Cambio de pastillas',
+            cantidad=1,
+            precio_unitario=Decimal('30.00'),
+            aprobado_cliente=True,
+        )
+        cls.walkin_vehicle = Vehiculo.objects.create(
+            placa='WLK-200',
+            marca='Chevrolet',
+            modelo='Aveo',
+            anio=2018,
+        )
+        cls.walkin_order = OrdenFalla.objects.create(
+            nombre_cliente_walkin='Pedro Walkin',
+            telefono_cliente_walkin='04141234567',
+            taller=cls.workshop,
+            vehiculo=cls.walkin_vehicle,
+            kilometraje_ingreso=20000,
+            mecanico_asignado=cls.mechanic,
+        )
+
+    def test_pos_mixed_payments_issue_factura_and_pdf(self):
+        from .models import Factura, Pago
+
+        self.client.force_login(self.advisor)
+        self.client.post(
+            reverse('store:pos_add_item', args=[self.product.pk]),
+            {'workshop': self.workshop.pk, 'quantity': '2'},
+        )
+        # 2 * 50 = 100 + 16% IVA = 116.00
+        resp = self.client.post(
+            reverse('store:pos_checkout'),
+            {
+                'customer': self.client_user.pk,
+                'payment_method': Pago.Method.EFECTIVO_USD,
+                'payment_amount': '66.00',
+                'payment_method_2': Pago.Method.PAGO_MOVIL,
+                'payment_amount_2': '50.00',
+                'payment_reference_2': 'PM-9988',
+            },
+        )
+        self.assertEqual(resp.status_code, 302)
+        factura = Factura.objects.get(store_order__origin=Order.Origin.DIRECT)
+        self.assertEqual(factura.total, Decimal('116.00'))
+        self.assertEqual(factura.paid_amount, Decimal('116.00'))
+        self.assertEqual(factura.status, Factura.Status.PAGADA)
+        self.assertEqual(factura.pagos.count(), 2)
+
+        # Client owner can view and download PDF; other client gets 403
+        self.client.force_login(self.client_user)
+        self.assertEqual(
+            self.client.get(reverse('store:factura_detail', args=[factura.pk])).status_code,
+            200,
+        )
+        pdf_resp = self.client.get(reverse('store:factura_pdf', args=[factura.pk]))
+        self.assertEqual(pdf_resp.status_code, 200)
+        self.assertTrue(pdf_resp.content.startswith(b'%PDF'))
+
+        self.client.force_login(self.other_client)
+        self.assertEqual(
+            self.client.get(reverse('store:factura_detail', args=[factura.pk])).status_code,
+            403,
+        )
+
+    def test_repair_order_partial_and_full_settlement_plus_email_send(self):
+        from unittest.mock import patch
+        from .models import Factura, Pago
+        from .services import decide_repair_item
+
+        # Mechanic proposes 1 unit ($50) and client approves
+        item = propose_repair_item(
+            repair_order_id=self.repair_order.pk,
+            product_id=self.product.pk,
+            quantity='1',
+            user=self.mechanic,
+        )
+        decide_repair_item(
+            order_id=item.order_id,
+            item_id=item.pk,
+            decision=OrderItem.ApprovalStatus.APPROVED,
+            user=self.client_user,
+        )
+        # Consolidated: $30 labor + $50 part = $80 + 16% IVA ($12.80) = $92.80
+        self.client.force_login(self.advisor)
+        resp1 = self.client.post(
+            reverse('store:settle_repair', args=[self.repair_order.pk]),
+            {
+                'discount': '0.00',
+                'payment_method': Pago.Method.ZELLE,
+                'payment_amount': '42.80',
+                'payment_reference': 'ZEL-111',
+            },
+        )
+        self.assertEqual(resp1.status_code, 302)
+        factura = Factura.objects.get(repair_order=self.repair_order)
+        self.assertEqual(factura.total, Decimal('92.80'))
+        self.assertEqual(factura.paid_amount, Decimal('42.80'))
+        self.assertEqual(factura.status, Factura.Status.ABONADA)
+
+        # Pay remaining $50.00
+        self.client.post(
+            reverse('store:settle_repair', args=[self.repair_order.pk]),
+            {
+                'payment_method': Pago.Method.EFECTIVO_USD,
+                'payment_amount': '50.00',
+            },
+        )
+        factura.refresh_from_db()
+        self.assertEqual(factura.status, Factura.Status.PAGADA)
+        self.assertEqual(factura.pending_amount, Decimal('0.00'))
+        repair_store_order = Order.objects.get(pk=item.order_id)
+        self.assertEqual(repair_store_order.status, Order.Status.PAID)
+
+        # Send invoice via email (mocked)
+        with patch('distribucion.services.enviar_email') as mock_email:
+            send_resp = self.client.post(
+                reverse('store:factura_send', args=[factura.pk]),
+                {'channel': 'email', 'destination': 'cliente@test.com'},
+            )
+            self.assertEqual(send_resp.status_code, 302)
+            mock_email.assert_called_once()
+
+    def test_walkin_repair_allows_mechanic_propose_and_advisor_approve(self):
+        item = propose_repair_item(
+            repair_order_id=self.walkin_order.pk,
+            product_id=self.product.pk,
+            quantity='1',
+            user=self.mechanic,
+        )
+        self.client.force_login(self.advisor)
+        resp = self.client.post(
+            reverse(
+                'store:decide_repair_product',
+                args=[item.order_id, item.pk, OrderItem.ApprovalStatus.APPROVED],
+            ),
+        )
+        self.assertEqual(resp.status_code, 302)
+        item.refresh_from_db()
+        self.assertEqual(item.approval_status, OrderItem.ApprovalStatus.APPROVED)
+
+    def test_exchange_rate_company_accounts_client_reported_payment_and_dashboard(self):
+        from .models import CompanyPaymentAccount, ExchangeRate, PaymentMethod
+
+        self.client.force_login(self.advisor)
+        self.assertEqual(
+            self.client.get(reverse('store:store_settings')).status_code,
+            403,
+        )
+
+        # ADMIN configures daily rate (45.00 Bs/$) and Pago Movil account
+        self.client.force_login(self.admin)
+        self.client.post(
+            reverse('store:store_settings'),
+            {'action': 'set_rate', 'rate_bs': '45,00', 'rate_date': '2026-11-29'},
+        )
+        self.client.post(
+            reverse('store:store_settings'),
+            {
+                'action': 'add_account',
+                'method': PaymentMethod.PAGO_MOVIL,
+                'workshop': self.workshop.pk,
+                'title': 'Pago Móvil Banesco',
+                'details': 'RIF J-12345678-9 · 0414-0000000',
+            },
+        )
+        self.assertEqual(ExchangeRate.current().rate_bs, Decimal('45.0000'))
+        self.assertTrue(CompanyPaymentAccount.objects.filter(title='Pago Móvil Banesco').exists())
+
+        # CLIENT adds product to cart, sees company account + Bs conversion, submits payment reference
+        self.client.force_login(self.client_user)
+        self.client.post(
+            reverse('store:add_to_cart', args=[self.product.pk]),
+            {'workshop': self.workshop.pk, 'quantity': '1'},
+        )
+        cart_resp = self.client.get(reverse('store:client_cart'))
+        self.assertContains(cart_resp, 'Pago Móvil Banesco')
+        self.assertContains(cart_resp, 'Bs.')
+
+        self.client.post(
+            reverse('store:submit_cart'),
+            {
+                'payment_method': PaymentMethod.PAGO_MOVIL,
+                'payment_reference': 'PM-CLIENT-777',
+                'payment_note': 'Pagado desde Banesco',
+            },
+        )
+        req_order = Order.objects.get(
+            customer=self.client_user,
+            origin=Order.Origin.CLIENT_REQUEST,
+        )
+        self.assertEqual(req_order.reported_payment_method, PaymentMethod.PAGO_MOVIL)
+        self.assertEqual(req_order.reported_payment_reference, 'PM-CLIENT-777')
+
+        # ADMIN/ASESOR dashboard shows the pending store purchase and its reference
+        self.client.force_login(self.advisor)
+        dash_resp = self.client.get(reverse('dashboard_admin'))
+        self.assertEqual(dash_resp.status_code, 200)
+        self.assertContains(dash_resp, 'PM-CLIENT-777')
+
+    def test_client_can_pick_store_product_directly_for_own_repair_order(self):
+        # Other client cannot add to repair_order
+        self.client.force_login(self.other_client)
+        self.assertEqual(
+            self.client.post(
+                reverse('store:client_add_repair_product', args=[self.repair_order.pk, self.product.pk]),
+                {'quantity': '1'},
+            ).status_code,
+            403,
+        )
+
+        # Owning client adds 1 unit ($50) directly
+        self.client.force_login(self.client_user)
+        resp = self.client.post(
+            reverse('store:client_add_repair_product', args=[self.repair_order.pk, self.product.pk]),
+            {'quantity': '1'},
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.stock.refresh_from_db()
+        self.assertEqual(self.stock.quantity, Decimal('9.000'))
+        self.assertEqual(self.repair_order.importe_cobrable, Decimal('88.00'))
+
+    def test_venezuela_company_accounts_validation_and_pago_verification(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from .billing import issue_store_order_factura
+        from .models import CompanyPaymentAccount, ExchangeRate, Factura, Pago, PaymentMethod
+
+        self.client.force_login(self.admin)
+        self.client.post(
+            reverse('store:store_settings'),
+            {'action': 'set_rate', 'rate_bs': '48,50', 'rate_date': '2026-11-29'},
+        )
+
+        # Transferencia with invalid 10-digit account is rejected
+        self.client.post(
+            reverse('store:store_settings'),
+            {
+                'action': 'add_account',
+                'method': PaymentMethod.TRANSFERENCIA,
+                'bank_name': 'Banesco',
+                'account_number': '0134123456',
+                'account_type': CompanyPaymentAccount.AccountType.CORRIENTE,
+                'account_holder': 'AutoDiag CA',
+                'document_id': 'J-123456789',
+            },
+        )
+        self.assertFalse(
+            CompanyPaymentAccount.objects.filter(method=PaymentMethod.TRANSFERENCIA).exists()
+        )
+
+        # Valid 20-digit Transferencia & Pago Movil succeed
+        self.client.post(
+            reverse('store:store_settings'),
+            {
+                'action': 'add_account',
+                'method': PaymentMethod.TRANSFERENCIA,
+                'bank_name': 'Banesco',
+                'account_number': '01340000111122223333',
+                'account_type': CompanyPaymentAccount.AccountType.CORRIENTE,
+                'account_holder': 'AutoDiag CA',
+                'document_id': 'J-123456789',
+            },
+        )
+        acc = CompanyPaymentAccount.objects.get(method=PaymentMethod.TRANSFERENCIA)
+        self.assertIn('01340000111122223333', acc.details)
+
+        # Create a Factura with a PENDING payment + capture image and verify via pago_verify
+        order = Order.objects.create(
+            workshop=self.workshop,
+            customer=self.client_user,
+            created_by=self.client_user,
+            origin=Order.Origin.CLIENT_REQUEST,
+            status=Order.Status.PAID,
+            subtotal=Decimal('50.00'),
+            total=Decimal('58.00'),
+        )
+        capture = SimpleUploadedFile('capture.png', b'PNGDATA', content_type='image/png')
+        factura = issue_store_order_factura(
+            order=order,
+            user=self.advisor,
+            payments=[{
+                'method': PaymentMethod.TRANSFERENCIA,
+                'amount': Decimal('58.00'),
+                'reference': 'TRF-555',
+                'company_account': acc,
+                'receipt_image': capture,
+                'verification_status': Pago.VerificationStatus.PENDIENTE,
+            }],
+        )
+        self.assertEqual(factura.exchange_rate_bs, Decimal('48.5000'))
+        self.assertEqual(factura.status, Factura.Status.EMITIDA)
+        self.assertEqual(factura.paid_amount, Decimal('0.00'))
+
+        pago = factura.pagos.get()
+        self.client.force_login(self.advisor)
+        detail_resp = self.client.get(reverse('store:factura_detail', args=[factura.pk]))
+        self.assertContains(detail_resp, 'Aprobar pago')
+        self.assertContains(detail_resp, '48,50')
+
+        self.client.post(
+            reverse('store:pago_verify', args=[pago.pk, Pago.VerificationStatus.APROBADO]),
+        )
+        factura.refresh_from_db()
+        pago.refresh_from_db()
+        self.assertEqual(pago.verification_status, Pago.VerificationStatus.APROBADO)
+        self.assertEqual(factura.status, Factura.Status.PAGADA)
+        self.assertEqual(factura.paid_amount, Decimal('58.00'))
+        if pago.receipt_image:
+            pago.receipt_image.delete(save=False)
+
+    def test_bcv_scraping_fallback_management_command_and_pago_rate_snapshot(self):
+        from datetime import date
+        from unittest.mock import MagicMock, patch
+        from django.core.management import call_command
+        from .bcv import fetch_bcv_rate
+        from .models import ExchangeRate
+
+        bcv_html = (
+            '<html><body>'
+            '<div id="dolar"><div class="centrado"><strong> 51,4321 </strong></div></div>'
+            '<span class="date-display-single">Lunes, 30 Noviembre 2026</span>'
+            '</body></html>'
+        )
+        ok_resp = MagicMock(status_code=200, text=bcv_html)
+        with patch('store.bcv.requests.get', return_value=ok_resp) as mock_get:
+            rate, rdate, src = fetch_bcv_rate()
+            self.assertEqual(rate, Decimal('51.4321'))
+            self.assertEqual(rdate, date(2026, 11, 30))
+            self.assertEqual(src, 'BCV')
+            self.assertFalse(mock_get.call_args.kwargs['verify'])
+
+        # Fallback to dolarapi when BCV blocks / fails
+        import requests as req_lib
+
+        fallback_resp = MagicMock(status_code=200)
+        fallback_resp.json.return_value = {'promedio': 52.75}
+        with patch(
+            'store.bcv.requests.get',
+            side_effect=[req_lib.RequestException('SSL error'), fallback_resp],
+        ):
+            rate, _, src = fetch_bcv_rate()
+            self.assertEqual(rate, Decimal('52.7500'))
+            self.assertEqual(src, 'Respaldo API')
+
+        # Management command sync_bcv + button in store_settings
+        with patch('store.bcv.requests.get', return_value=ok_resp):
+            call_command('sync_bcv')
+        saved = ExchangeRate.objects.get(rate_date=date(2026, 11, 30))
+        self.assertEqual(saved.rate_bs, Decimal('51.4321'))
+        self.assertEqual(saved.source, 'BCV')
+
+        self.client.force_login(self.admin)
+        with patch('store.bcv.requests.get', return_value=ok_resp):
+            btn_resp = self.client.post(
+                reverse('store:store_settings'),
+                {'action': 'sync_bcv'},
+            )
+            self.assertEqual(btn_resp.status_code, 302)

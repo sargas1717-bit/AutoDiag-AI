@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load store_extras %}
 
 {% block title %}Solicitudes de productos | AutoDiag AI{% endblock %}
 
@@ -19,6 +20,18 @@
                 <h2>Solicitud #{{ order.pk }} · {{ order.customer.get_full_name|default:order.customer.username }}</h2>
                 <span class="status warning">{{ order.workshop.nombre }}</span>
             </div>
+            {% if order.reported_payment_method or order.reported_payment_reference or order.reported_receipt_image %}
+                <p class="help" style="margin-top: 6px;">
+                    <strong>Pago reportado por el cliente:</strong>
+                    {{ order.get_reported_payment_method_display|default:"—" }}
+                    {% if order.reported_company_account %} · Cuenta: {{ order.reported_company_account.title }}{% endif %}
+                    {% if order.reported_payment_reference %} · Ref: <code>{{ order.reported_payment_reference }}</code>{% endif %}
+                    {% if order.reported_payment_note %} · {{ order.reported_payment_note }}{% endif %}
+                    {% if order.reported_receipt_image %}
+                        · <a href="{{ order.reported_receipt_image.url }}" target="_blank" rel="noopener">Ver capture</a>
+                    {% endif %}
+                </p>
+            {% endif %}
             <ul class="request-lines">
                 {% for item in order.items.all %}
                     <li>
@@ -71,10 +84,21 @@
                 {% endfor %}
             </ul>
             <div class="store-collection">
-                <span>Total con impuestos: <strong>${{ order.total|floatformat:2 }}</strong></span>
-                <form method="post" action="{% url 'store:collect_order' order.pk %}">
+                <span>Total con impuestos: <strong>{{ order.total|usd_bs:exchange_rate }}</strong></span>
+                <form method="post" action="{% url 'store:collect_order' order.pk %}" class="inline-form" style="margin-top: 0;">
                     {% csrf_token %}
-                    <button class="btn primary" type="submit">Cobrar solicitud</button>
+                    <input type="text" name="discount" value="{{ order.discount|floatformat:2 }}" placeholder="Desc. ($)" aria-label="Descuento" style="max-width: 95px;">
+                    <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.84rem; color: var(--muted);">
+                        <input type="checkbox" name="tax_exempt" {% if order.tax_exempt %}checked{% endif %} style="width: auto;">
+                        Exonerar IVA
+                    </label>
+                    <select name="payment_method" aria-label="Forma de pago">
+                        {% for method_val, method_label in payment_methods %}
+                            <option value="{{ method_val }}" {% if order.reported_payment_method == method_val %}selected{% endif %}>{{ method_label }}</option>
+                        {% endfor %}
+                    </select>
+                    <input type="text" name="payment_reference" value="{{ order.reported_payment_reference }}" placeholder="Referencia (opcional)" style="max-width: 170px;">
+                    <button class="btn primary" type="submit">Verificar y despachar</button>
                 </form>
             </div>
         </article>

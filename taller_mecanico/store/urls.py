@@ -40,8 +40,25 @@ urlpatterns = [
         name='propose_repair_product',
     ),
     path(
+        'reparacion/<int:repair_order_id>/producto/<int:product_id>/agregar-cliente/',
+        views.client_add_repair_product,
+        name='client_add_repair_product',
+    ),
+    path(
         'reparacion/orden/<int:order_id>/item/<int:item_id>/<str:decision>/',
         views.decide_repair_product,
         name='decide_repair_product',
     ),
+    path(
+        'reparacion/<int:repair_order_id>/cobrar/',
+        views.settle_repair_view,
+        name='settle_repair',
+    ),
+    path('facturas/', views.factura_list, name='factura_list'),
+    path('facturas/<int:factura_id>/', views.factura_detail, name='factura_detail'),
+    path('facturas/<int:factura_id>/pdf/', views.factura_pdf, name='factura_pdf'),
+    path('facturas/<int:factura_id>/enviar/', views.factura_send, name='factura_send'),
+    path('pagos/<int:pago_id>/<str:decision>/', views.pago_verify, name='pago_verify'),
+    path('configuracion/', views.store_settings, name='store_settings'),
+    path('configuracion/cuenta/<int:account_id>/estado/', views.store_account_toggle, name='store_account_toggle'),
 ]

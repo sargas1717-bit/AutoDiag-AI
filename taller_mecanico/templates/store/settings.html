@@ -1,0 +1,225 @@
+{% extends "base.html" %}
+
+{% block title %}Tasa y cuentas de pago | AutoDiag AI{% endblock %}
+
+{% block content %}
+{% include "store/_subnav.html" %}
+<section class="hero">
+    <div>
+        <span class="eyebrow">Configuración de tienda</span>
+        <h1>Tasa del día y cuentas de pago</h1>
+        <p class="subtitle">Define la tasa de cambio USD → Bs del día y las cuentas bancarias/digitales de la empresa en Venezuela.</p>
+    </div>
+</section>
+
+<section class="grid">
+    <article class="card">
+        <h2>Tasa de cambio del día</h2>
+        {% if current_rate %}
+            <p class="help">Vigente: <strong>{{ current_rate.rate_bs|floatformat:4 }} Bs / $</strong> ({{ current_rate.rate_date|date:"d/m/Y" }} · {{ current_rate.source }})</p>
+        {% else %}
+            <p class="empty">Aún no hay una tasa configurada.</p>
+        {% endif %}
+        <form method="post" style="margin-top: 14px;">
+            {% csrf_token %}
+            <label class="field">
+                <span>Tasa (Bs por 1 USD)</span>
+                <input type="text" name="rate_bs" value="{% if current_rate %}{{ current_rate.rate_bs }}{% endif %}" placeholder="Ej. 46,50">
+            </label>
+            <label class="field">
+                <span>Fecha de vigencia</span>
+                <input type="date" name="rate_date" value="{{ today_iso }}">
+            </label>
+            <div class="button-row">
+                <button class="btn primary" type="submit" name="action" value="set_rate">Guardar tasa</button>
+                <button class="btn secondary" type="submit" name="action" value="sync_bcv" formnovalidate>Obtener tasa BCV</button>
+            </div>
+        </form>
+
+        <h2 style="margin-top: 24px;">IVA por taller / sede</h2>
+        {% if workshop_taxes %}
+            <div style="display: grid; gap: 10px; margin-top: 10px;">
+                {% for row in workshop_taxes %}
+                    <form method="post" class="inline-form" style="margin-top: 0;">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="set_iva">
+                        <input type="hidden" name="workshop" value="{{ row.workshop.pk }}">
+                        <label class="field">
+                            <span>{{ row.workshop.nombre }} (%)</span>
+                            <input type="text" name="iva_percentage" value="{{ row.iva_percentage|floatformat:2 }}" required>
+                        </label>
+                        <button class="btn secondary" type="submit">Guardar IVA</button>
+                    </form>
+                {% endfor %}
+            </div>
+        {% else %}
+            <p class="empty">No hay talleres activos.</p>
+        {% endif %}
+        <p class="help" style="margin-top: 10px;">Los descuentos y la exoneración de IVA se aplican por operación en el <strong>POS</strong>, en <strong>Solicitudes tienda</strong> y en <strong>Caja de la orden</strong>.</p>
+    </article>
+
+    <article class="card">
+        <h2>Agregar cuenta de la empresa</h2>
+        <form method="post" enctype="multipart/form-data" id="company-account-form">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="add_account">
+            <label class="field">
+                <span>Forma de pago</span>
+                <select name="method" id="account-method-select">
+                    {% for method_val, method_label in payment_methods %}
+                        <option value="{{ method_val }}">{{ method_label }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label class="field">
+                <span>Sede (opcional)</span>
+                <select name="workshop">
+                    <option value="">Todas las sedes</option>
+                    {% for workshop in workshops %}
+                        <option value="{{ workshop.pk }}">{{ workshop.nombre }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+
+            <label class="field" data-methods="pago_movil,transferencia" data-required="true">
+                <span>Banco</span>
+                <select name="bank_name">
+                    <option value="">-- Seleccionar banco --</option>
+                    {% for bank in venezuela_banks %}
+                        <option value="{{ bank }}">{{ bank }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+
+            <label class="field" data-methods="pago_movil" data-required="true">
+                <span>Teléfono (Pago Móvil)</span>
+                <input type="text" name="phone" placeholder="Ej. 0414-1234567">
+            </label>
+
+            <label class="field" data-methods="transferencia" data-required="true">
+                <span>Número de cuenta (20 dígitos)</span>
+                <input type="text" name="account_number" maxlength="20" pattern="\d{20}" placeholder="01340000000000000000">
+            </label>
+
+            <label class="field" data-methods="transferencia" data-required="true">
+                <span>Tipo de cuenta</span>
+                <select name="account_type">
+                    <option value="">-- Seleccionar --</option>
+                    {% for type_val, type_label in account_types %}
+                        <option value="{{ type_val }}">{{ type_label }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+
+            <label class="field" data-methods="transferencia,zelle" data-required="true">
+                <span>Titular / Razón Social</span>
+                <input type="text" name="account_holder" placeholder="Ej. Taller AutoDiag C.A.">
+            </label>
+
+            <label class="field" data-methods="pago_movil,transferencia" data-required="true">
+                <span>Cédula o RIF</span>
+                <input type="text" name="document_id" placeholder="Ej. V-12345678 o J-123456789">
+            </label>
+
+            <label class="field" data-methods="zelle,binance" data-required="true">
+                <span id="email-or-id-label">Correo electrónico, Pay ID o Teléfono</span>
+                <input type="text" name="email_or_id" placeholder="pagos@empresa.com o Pay ID">
+            </label>
+
+            <label class="field" data-methods="binance" data-required="false">
+                <span>Imagen QR (opcional)</span>
+                <input type="file" name="qr_image" accept="image/*">
+            </label>
+
+            <label class="field" data-methods="efectivo_usd,efectivo_bs,punto_venta,otro" data-required="false">
+                <span>Instrucciones / Nota</span>
+                <textarea name="instructions" rows="2" placeholder="Ej. Entregar en caja de sede principal o disponible en tienda física"></textarea>
+            </label>
+
+            <button class="btn primary" type="submit">Agregar cuenta</button>
+        </form>
+    </article>
+</section>
+
+<section class="card" style="margin-top: 20px;">
+    <h2>Cuentas configuradas</h2>
+    {% if accounts %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Forma de pago</th>
+                        <th>Título</th>
+                        <th>Sede</th>
+                        <th>Datos</th>
+                        <th>Estado</th>
+                        <th>Acción</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for acc in accounts %}
+                        <tr>
+                            <td>{{ acc.get_method_display }}</td>
+                            <td><strong>{{ acc.title }}</strong></td>
+                            <td>{% if acc.workshop %}{{ acc.workshop.nombre }}{% else %}Todas{% endif %}</td>
+                            <td>
+                                {{ acc.details|linebreaksbr }}
+                                {% if acc.qr_image %}
+                                    <br><img src="{{ acc.qr_image.url }}" alt="QR {{ acc.title }}" style="max-height: 70px; margin-top: 6px; border-radius: 8px;">
+                                {% endif %}
+                            </td>
+                            <td>
+                                <span class="status {% if not acc.is_active %}danger{% endif %}">
+                                    {% if acc.is_active %}Activa{% else %}Inactiva{% endif %}
+                                </span>
+                            </td>
+                            <td>
+                                <form method="post" action="{% url 'store:store_account_toggle' acc.pk %}">
+                                    {% csrf_token %}
+                                    <button class="btn secondary" type="submit">
+                                        {% if acc.is_active %}Desactivar{% else %}Activar{% endif %}
+                                    </button>
+                                </form>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <p class="empty">Todavía no hay cuentas de pago configuradas.</p>
+    {% endif %}
+</section>
+
+<script>
+    (function () {
+        const methodSelect = document.getElementById('account-method-select');
+        const form = document.getElementById('company-account-form');
+        const emailLabel = document.getElementById('email-or-id-label');
+        if (!methodSelect || !form) return;
+
+        function updateFields() {
+            const method = methodSelect.value;
+            if (emailLabel) {
+                emailLabel.textContent = method === 'zelle'
+                    ? 'Correo electrónico o Teléfono asociado'
+                    : 'Correo electrónico, Pay ID o Nickname';
+            }
+            form.querySelectorAll('[data-methods]').forEach(function (fieldWrap) {
+                const allowed = fieldWrap.dataset.methods.split(',');
+                const active = allowed.indexOf(method) !== -1;
+                fieldWrap.hidden = !active;
+                const isReq = active && fieldWrap.dataset.required === 'true';
+                const isCashReq = active && (method === 'efectivo_usd' || method === 'efectivo_bs') && fieldWrap.querySelector('[name="instructions"]');
+                fieldWrap.querySelectorAll('input, select, textarea').forEach(function (input) {
+                    input.disabled = !active;
+                    input.required = Boolean(isReq || isCashReq);
+                });
+            });
+        }
+
+        methodSelect.addEventListener('change', updateFields);
+        updateFields();
+    })();
+</script>
+{% endblock %}

@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% load store_extras %}
+
+{% block title %}Factura {{ factura.numero }} | AutoDiag AI{% endblock %}
+
+{% block content %}
+{% include "store/_subnav.html" %}
+<section class="hero">
+    <div>
+        <span class="eyebrow">Comprobante de cobro</span>
+        <h1>Factura {{ factura.numero }}</h1>
+        <p class="subtitle">
+            Sede: {{ factura.workshop.nombre }} · Estado:
+            <span class="status {% if factura.status != 'pagada' %}warning{% endif %}">{{ factura.get_status_display }}</span>
+        </p>
+    </div>
+    <div class="button-row">
+        <a class="btn primary" href="{% url 'store:factura_pdf' factura.pk %}">Descargar PDF</a>
+        {% if factura.repair_order_id %}
+            <a class="btn secondary" href="{% url 'orden_detalle' factura.repair_order_id %}">Ir a la orden</a>
+        {% endif %}
+    </div>
+</section>
+
+<section class="detail-grid">
+    <article class="card">
+        <h2>Datos del comprobante</h2>
+        <div class="kv">
+            <span>Cliente</span><strong>{{ factura.display_customer }}</strong>
+            <span>Teléfono</span><strong>{{ factura.customer_phone|default:"—" }}</strong>
+            <span>Correo</span><strong>{{ factura.customer_email|default:"—" }}</strong>
+            <span>Subtotal</span><strong>${{ factura.subtotal|floatformat:2 }}</strong>
+            <span>Descuento</span><strong>-${{ factura.discount|floatformat:2 }}</strong>
+            <span>IVA {% if factura.tax_exempt %}(Exonerado){% else %}({{ factura.iva_percentage|floatformat:2 }}%){% endif %}</span><strong>${{ factura.tax_amount|floatformat:2 }}</strong>
+            <span>Total</span><strong>{{ factura.total|usd_bs:exchange_rate }}</strong>
+            <span>Pagado</span><strong>{{ factura.paid_amount|usd_bs:exchange_rate }}</strong>
+            <span>Saldo pendiente</span><strong>{{ factura.pending_amount|usd_bs:exchange_rate }}</strong>
+            <span>Tasa del día aplicada</span>
+            <strong>
+                {% if factura.exchange_rate_bs %}
+                    Bs. {{ factura.exchange_rate_bs|floatformat:2 }} / $
+                {% else %}
+                    No registrada al emitir
+                {% endif %}
+            </strong>
+        </div>
+
+        <h3 style="margin-top: 20px;">Ítems</h3>
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr><th>Tipo</th><th>Descripción</th><th>Cant.</th><th>Precio</th><th>Subtotal</th></tr>
+                </thead>
+                <tbody>
+                    {% for item in line_items %}
+                        <tr>
+                            <td>{{ item.tipo }}</td>
+                            <td>{{ item.descripcion }}</td>
+                            <td>{{ item.cantidad }}</td>
+                            <td>${{ item.precio_unitario|floatformat:2 }}</td>
+                            <td>${{ item.subtotal|floatformat:2 }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </article>
+
+    <article class="card">
+        <h2>Pagos y envío</h2>
+        {% if pagos %}
+            <div style="display: grid; gap: 12px;">
+                {% for pago in pagos %}
+                    <div style="padding: 12px; border: 1px solid var(--border); border-radius: 12px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                            <strong>{{ pago.get_method_display }} · {{ pago.amount|usd_bs:exchange_rate }}</strong>
+                            <span class="status {% if pago.verification_status == 'pendiente' %}warning{% elif pago.verification_status == 'rechazado' %}danger{% endif %}">
+                                {{ pago.get_verification_status_display }}
+                            </span>
+                        </div>
+                        <p class="help" style="margin: 6px 0 0;">
+                            {{ pago.recorded_at|date:"d/m/Y H:i" }}
+                            {% if pago.company_account %} · Cuenta: {{ pago.company_account.title }}{% endif %}
+                            {% if pago.reference %} · Ref: <code>{{ pago.reference }}</code>{% endif %}
+                        </p>
+                        {% if pago.receipt_image %}
+                            <div style="margin-top: 8px;">
+                                <a href="{{ pago.receipt_image.url }}" target="_blank" rel="noopener">
+                                    <img src="{{ pago.receipt_image.url }}" alt="Comprobante {{ pago.pk }}" style="max-width: 180px; max-height: 140px; border-radius: 8px; border: 1px solid var(--border); object-fit: cover;">
+                                </a>
+                            </div>
+                        {% endif %}
+                        {% if es_admin_operativo and pago.verification_status == 'pendiente' %}
+                            <div class="button-row" style="margin-top: 8px;">
+                                <form method="post" action="{% url 'store:pago_verify' pago.pk 'aprobado' %}">
+                                    {% csrf_token %}
+                                    <button class="btn primary" type="submit">Aprobar pago</button>
+                                </form>
+                                <form method="post" action="{% url 'store:pago_verify' pago.pk 'rechazado' %}">
+                                    {% csrf_token %}
+                                    <button class="btn secondary" type="submit">Rechazar</button>
+                                </form>
+                            </div>
+                        {% endif %}
+                    </div>
+                {% endfor %}
+            </div>
+        {% else %}
+            <p class="empty">Sin pagos registrados.</p>
+        {% endif %}
+
+        {% if es_admin_operativo %}
+            <h3 style="margin-top: 20px;">Enviar factura al cliente</h3>
+            <form method="post" action="{% url 'store:factura_send' factura.pk %}">
+                {% csrf_token %}
+                <label class="field">
+                    <span>Canal</span>
+                    <select name="channel">
+                        <option value="email">Correo electrónico</option>
+                        <option value="telegram">Telegram</option>
+                    </select>
+                </label>
+                <label class="field">
+                    <span>Destino (correo o chat_id de Telegram)</span>
+                    <input type="text" name="destination" value="{{ factura.customer_email }}" placeholder="correo@ejemplo.com o chat_id">
+                </label>
+                <div class="button-row">
+                    <button class="btn primary" type="submit">Enviar factura PDF</button>
+                    {% if whatsapp_url %}
+                        <a class="btn secondary" href="{{ whatsapp_url }}" target="_blank" rel="noopener">Compartir por WhatsApp</a>
+                    {% endif %}
+                </div>
+            </form>
+        {% endif %}
+    </article>
+</section>
+{% endblock %}

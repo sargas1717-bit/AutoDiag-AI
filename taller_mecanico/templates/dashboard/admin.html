@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load store_extras %}
 
 {% block title %}{{ title }}{% endblock %}
 
@@ -29,7 +30,46 @@
     <div class="metric"><span>órdenes totales</span><strong>{{ total_ordenes }}</strong></div>
     <div class="metric"><span>activas</span><strong>{{ ordenes_activas }}</strong></div>
     <div class="metric"><span>entregadas</span><strong>{{ ordenes_entregadas }}</strong></div>
+    <div class="metric"><span>compras tienda por verificar</span><strong>{{ compras_pendientes_total }}</strong></div>
 </div>
+
+{% if compras_pendientes %}
+<div class="panel" style="margin-top: 20px;">
+    <div class="order-card-head" style="display: flex; justify-content: space-between; align-items: center; gap: 12px;">
+        <h2>Compras de tienda en espera de verificación / despacho</h2>
+        <a class="btn primary" href="{% url 'store:client_requests' %}">Ir a verificar y despachar</a>
+    </div>
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Solicitud</th>
+                    <th>Cliente</th>
+                    <th>Sede</th>
+                    <th>Pago reportado</th>
+                    <th>Estado</th>
+                    <th>Acción</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for compra in compras_pendientes %}
+                    <tr>
+                        <td>#{{ compra.pk }}</td>
+                        <td>{{ compra.customer.get_full_name|default:compra.customer.username }}</td>
+                        <td>{{ compra.workshop.nombre }}</td>
+                        <td>
+                            {{ compra.get_reported_payment_method_display|default:"Sin reportar" }}
+                            {% if compra.reported_payment_reference %} · Ref: <code>{{ compra.reported_payment_reference }}</code>{% endif %}
+                        </td>
+                        <td><span class="status warning">{{ compra.get_status_display }}</span></td>
+                        <td><a href="{% url 'store:client_requests' %}">Verificar</a></td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
 
 <div class="grid">
     <div class="card">

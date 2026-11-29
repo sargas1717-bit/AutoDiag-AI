@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+
+{% block title %}Facturas | AutoDiag AI{% endblock %}
+
+{% block content %}
+{% include "store/_subnav.html" %}
+<section class="hero">
+    <div>
+        <span class="eyebrow">Caja y comprobantes</span>
+        <h1>{% if rol_actual == 'CLIENTE' %}Mis facturas{% else %}Facturas emitidas{% endif %}</h1>
+        <p class="subtitle">Consulta comprobantes de tienda y reparaciones, descarga el PDF o envíalo al cliente.</p>
+    </div>
+</section>
+
+<section class="card" style="margin-top: 20px;">
+    {% if facturas %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Número</th>
+                        <th>Fecha</th>
+                        <th>Sede</th>
+                        <th>Cliente</th>
+                        <th>Origen</th>
+                        <th>Total</th>
+                        <th>Pagado</th>
+                        <th>Estado</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for factura in facturas %}
+                        <tr>
+                            <td><strong>{{ factura.numero }}</strong></td>
+                            <td>{{ factura.issued_at|date:"d/m/Y H:i" }}</td>
+                            <td>{{ factura.workshop.nombre }}</td>
+                            <td>{{ factura.display_customer }}</td>
+                            <td>
+                                {% if factura.repair_order_id %}
+                                    Orden {{ factura.repair_order.codigo_orden }}
+                                {% elif factura.store_order_id %}
+                                    Tienda #{{ factura.store_order_id }}
+                                {% else %}
+                                    —
+                                {% endif %}
+                            </td>
+                            <td>${{ factura.total|floatformat:2 }}</td>
+                            <td>${{ factura.paid_amount|floatformat:2 }}</td>
+                            <td><span class="status {% if factura.status != 'pagada' %}warning{% endif %}">{{ factura.get_status_display }}</span></td>
+                            <td class="button-row" style="margin-top: 0;">
+                                <a class="btn secondary" href="{% url 'store:factura_detail' factura.pk %}">Ver</a>
+                                <a class="btn primary" href="{% url 'store:factura_pdf' factura.pk %}">PDF</a>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <p class="empty">Todavía no hay facturas emitidas.</p>
+    {% endif %}
+</section>
+{% endblock %}

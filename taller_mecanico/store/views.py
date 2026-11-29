@@ -15,14 +15,26 @@ from django.views.decorators.http import require_POST
 
 from accounts.decorators import rol_requerido
 from accounts.models import PerfilUsuario
-from workshop.models import Taller
+from workshop.models import OrdenFalla, Taller
 
+from .bcv import sync_bcv_rate
+from .billing import (
+    parse_payments_from_post,
+    settle_repair_order,
+    verify_pago,
+)
 from .models import (
+    CompanyPaymentAccount,
+    ExchangeRate,
+    Factura,
     InventoryMovement,
     Order,
     OrderItem,
+    Pago,
+    PaymentMethod,
     Product,
     ProductCategory,
+    VENEZUELA_BANKS,
     WorkshopStock,
     WorkshopTaxConfiguration,
 )
@@ -34,6 +46,7 @@ from .importers import (
 )
 from .services import (
     calculate_order_totals,
+    client_add_repair_item,
     collect_client_order,
     create_client_order,
     create_direct_sale,
@@ -207,6 +220,8 @@ def pos(request):
         'customers': get_user_model().objects.filter(
             perfil__rol=PerfilUsuario.Rol.CLIENTE,
         ).order_by('first_name', 'last_name', 'username'),
+        'payment_methods': Pago.Method.choices,
+        'last_factura_id': request.session.pop('last_factura_id', None),
     })
 
 
@@ -342,6 +357,9 @@ def pos_checkout(request):
             return redirect(f'{reverse("store:pos")}?workshop={workshop.pk}')
 
     try:
+        payments = None
+        if request.POST.get('payment_method') or request.POST.get('payment_amount'):
+            payments = parse_payments_from_post(request.POST, default_amount=Decimal('0.00'))
         order = create_direct_sale(
             user=request.user,
             workshop=workshop,
@@ -349,6 +367,7 @@ def pos_checkout(request):
             discount=cart.get('discount', '0.00'),
             tax_exempt=cart.get('tax_exempt', False),
             customer=customer,
+            payments=payments,
         )
     except ValidationError as exc:
         for error in exc.messages:
@@ -356,7 +375,11 @@ def pos_checkout(request):
         return redirect(f'{reverse("store:pos")}?workshop={workshop.pk}')
 
     request.session.pop('store_pos_cart', None)
-    messages.success(request, f'Venta #{order.pk} cobrada por ${order.total:.2f}.')
+    request.session['last_factura_id'] = order.factura.pk
+    messages.success(
+        request,
+        f'Venta #{order.pk} cobrada por ${order.total:.2f} (Factura {order.factura.numero}).',
+    )
     return redirect(f'{reverse("store:pos")}?workshop={workshop.pk}')
 
 
@@ -364,9 +387,26 @@ def pos_checkout(request):
 @require_POST
 def collect_order(request, order_id):
     try:
+        target = get_object_or_404(Order, pk=order_id, origin=Order.Origin.CLIENT_REQUEST)
+        if 'discount' in request.POST or 'tax_exempt' in request.POST:
+            raw_discount = (request.POST.get('discount') or '0.00').strip()
+            discount_val = parse_regional_decimal(raw_discount, field_label='descuento').quantize(
+                Decimal('0.01'), rounding=ROUND_HALF_UP
+            )
+            target.discount = discount_val
+            target.tax_exempt = request.POST.get('tax_exempt') == 'on'
+            target.save(update_fields=['discount', 'tax_exempt', 'updated_at'])
+
+        payments = None
+        if request.POST.get('payment_method') or request.POST.get('payment_amount'):
+            from .services import update_order_totals
+
+            totals = update_order_totals(target)
+            payments = parse_payments_from_post(request.POST, default_amount=totals['total'])
         order = collect_client_order(
             order_id=order_id,
             user=request.user,
+            payments=payments,
         )
     except ValidationError as exc:
         for error in exc.messages:
@@ -374,7 +414,7 @@ def collect_order(request, order_id):
     else:
         messages.success(
             request,
-            f'Solicitud #{order.pk} cobrada por ${order.total:.2f}.',
+            f'Solicitud #{order.pk} cobrada por ${order.total:.2f} (Factura {order.factura.numero}).',
         )
     return redirect('store:client_requests')
 
@@ -400,7 +440,8 @@ def propose_repair_product(request, repair_order_id, product_id):
     return redirect(f'{reverse("orden_detalle", args=[repair_order_id])}#presupuesto')
 
 
-@rol_requerido(PerfilUsuario.Rol.CLIENTE)
+
+@rol_requerido(PerfilUsuario.Rol.CLIENTE, PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR)
 @require_POST
 def decide_repair_product(request, order_id, item_id, decision):
     repair_order_id = get_object_or_404(
@@ -513,11 +554,35 @@ def client_cart(request):
                 'line_total': line_total,
             })
 
+    iva_percentage = Decimal('0.00')
+    totals = None
+    payment_accounts = []
+    if workshop:
+        iva_percentage = (
+            WorkshopTaxConfiguration.objects.filter(workshop=workshop)
+            .values_list('iva_percentage', flat=True)
+            .first()
+            or Decimal('0.00')
+        )
+        totals = calculate_order_totals(
+            line_amounts=[line['line_total'] for line in cart_lines],
+            discount=Decimal('0.00'),
+            iva_percentage=iva_percentage,
+            tax_exempt=False,
+        )
+        payment_accounts = CompanyPaymentAccount.objects.filter(
+            is_active=True,
+        ).filter(Q(workshop=workshop) | Q(workshop__isnull=True))
+
     return render(request, 'store/cart.html', {
         'title': 'Mi carrito',
         'cart_lines': cart_lines,
         'selected_workshop': workshop,
         'subtotal': subtotal,
+        'iva_percentage': iva_percentage,
+        'totals': totals,
+        'payment_methods': PaymentMethod.choices,
+        'payment_accounts': payment_accounts,
     })
 
 
@@ -620,11 +685,30 @@ def submit_cart(request):
         pk=cart.get('workshop_id'),
         activo=True,
     )
+    reported_method = request.POST.get('payment_method', '').strip()
+    reported_reference = request.POST.get('payment_reference', '').strip()
+    reported_note = request.POST.get('payment_note', '').strip()
+    account_id = request.POST.get('company_account', '').strip()
+    receipt_image = request.FILES.get('receipt_image')
+    if reported_method and reported_method not in set(PaymentMethod.values):
+        messages.error(request, 'La forma de pago seleccionada no es válida.')
+        return redirect('store:client_cart')
+    reported_account = (
+        CompanyPaymentAccount.objects.filter(pk=account_id, is_active=True).first()
+        if account_id
+        else None
+    )
+
     try:
         order = create_client_order(
             user=request.user,
             workshop=workshop,
             cart_items=cart['items'],
+            reported_payment_method=reported_method,
+            reported_payment_reference=reported_reference,
+            reported_payment_note=reported_note,
+            reported_company_account=reported_account,
+            reported_receipt_image=receipt_image,
         )
     except ValidationError as exc:
         for error in exc.messages:
@@ -673,6 +757,7 @@ def client_requests(request):
         'title': 'Solicitudes de productos',
         'orders': orders,
         'approved_orders': approved_orders,
+        'payment_methods': Pago.Method.choices,
     })
 
 
@@ -965,6 +1050,7 @@ def inventory_quick_update(request, product_id):
     return redirect(f'{reverse("store:inventory_list")}?{"&".join(params)}')
 
 
+
 @rol_requerido(PerfilUsuario.Rol.ADMIN)
 @require_POST
 def inventory_create(request):
@@ -1144,3 +1230,390 @@ def inventory_export(request):
         f'attachment; filename="respaldo_inventario_{slug_name}_{today}.csv"'
     )
     return response
+
+
+def _puede_ver_factura(user, factura):
+    from accounts.permissions import rol_de
+
+    rol = rol_de(user)
+    if rol in (PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR):
+        return True
+    if rol == PerfilUsuario.Rol.CLIENTE:
+        if factura.customer_id == user.pk:
+            return True
+        if factura.repair_order_id and factura.repair_order.cliente_id == user.pk:
+            return True
+    return False
+
+
+@rol_requerido(PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR, PerfilUsuario.Rol.CLIENTE)
+def factura_list(request):
+    from accounts.permissions import rol_de
+
+    qs = Factura.objects.select_related('workshop', 'customer', 'repair_order', 'store_order')
+    if rol_de(request.user) == PerfilUsuario.Rol.CLIENTE:
+        qs = qs.filter(Q(customer=request.user) | Q(repair_order__cliente=request.user))
+    return render(request, 'store/factura_list.html', {
+        'title': 'Facturas',
+        'facturas': qs,
+    })
+
+
+@rol_requerido(PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR, PerfilUsuario.Rol.CLIENTE)
+def factura_detail(request, factura_id):
+    from urllib.parse import quote
+    from django.core.exceptions import PermissionDenied
+    from .pdf import factura_line_items
+
+    factura = get_object_or_404(
+        Factura.objects.select_related('workshop', 'customer', 'repair_order', 'store_order')
+        .prefetch_related('pagos__company_account'),
+        pk=factura_id,
+    )
+    if not _puede_ver_factura(request.user, factura):
+        raise PermissionDenied
+
+    whatsapp_url = ''
+    phone_digits = ''.join(ch for ch in (factura.customer_phone or '') if ch.isdigit())
+    if phone_digits:
+        texto = (
+            f'Hola {factura.display_customer}, te compartimos tu factura '
+            f'{factura.numero} de {factura.workshop.nombre} por ${factura.total:.2f} '
+            f'(Estado: {factura.get_status_display()}).'
+        )
+        whatsapp_url = f'https://wa.me/{phone_digits}?text={quote(texto)}'
+
+    return render(request, 'store/factura_detail.html', {
+        'title': f'Factura {factura.numero}',
+        'factura': factura,
+        'line_items': factura_line_items(factura),
+        'pagos': factura.pagos.all(),
+        'whatsapp_url': whatsapp_url,
+    })
+
+
+@rol_requerido(PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR, PerfilUsuario.Rol.CLIENTE)
+def factura_pdf(request, factura_id):
+    from django.core.exceptions import PermissionDenied
+    from .pdf import construir_pdf_factura
+
+    factura = get_object_or_404(
+        Factura.objects.select_related('workshop', 'customer', 'repair_order', 'store_order')
+        .prefetch_related('pagos__company_account'),
+        pk=factura_id,
+    )
+    if not _puede_ver_factura(request.user, factura):
+        raise PermissionDenied
+
+    pdf_bytes = construir_pdf_factura(factura)
+    response = HttpResponse(pdf_bytes, content_type='application/pdf')
+    response['Content-Disposition'] = f'attachment; filename="{factura.numero}.pdf"'
+    return response
+
+
+@rol_requerido(PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR)
+@require_POST
+def factura_send(request, factura_id):
+    from distribucion.models import ConfiguracionRemitente
+    from distribucion.services import DistribucionError, enviar_email, enviar_telegram
+    from .pdf import construir_pdf_factura
+
+    factura = get_object_or_404(
+        Factura.objects.select_related('workshop', 'customer', 'repair_order', 'store_order')
+        .prefetch_related('pagos__company_account'),
+        pk=factura_id,
+    )
+    channel = request.POST.get('channel', 'email').strip()
+    destination = request.POST.get('destination', '').strip()
+    if not destination and channel == 'email':
+        destination = factura.customer_email
+
+    pdf_bytes = construir_pdf_factura(factura)
+    filename = f'{factura.numero}.pdf'
+
+    try:
+        if channel == 'telegram':
+            enviar_telegram(
+                pdf_bytes,
+                filename,
+                destination,
+                caption=f'Factura {factura.numero} · Total ${factura.total:.2f}',
+            )
+        else:
+            remitente = ConfiguracionRemitente.objects.first()
+            from_email = (
+                remitente.email_remitente
+                if remitente and remitente.email_remitente
+                else None
+            )
+            enviar_email(
+                pdf_bytes,
+                filename,
+                destination,
+                asunto=f'Factura {factura.numero} - {factura.workshop.nombre}',
+                cuerpo=(
+                    f'Hola {factura.display_customer},\n\n'
+                    f'Adjuntamos tu factura {factura.numero} por un total de ${factura.total:.2f} '
+                    f'({factura.get_status_display()}).\n\nAutoDiag AI'
+                ),
+                from_email=from_email,
+            )
+    except DistribucionError as exc:
+        messages.error(request, str(exc))
+    except Exception as exc:
+        messages.error(request, f'No se pudo enviar la factura: {exc}')
+    else:
+        messages.success(request, f'Factura {factura.numero} enviada por {channel}.')
+    return redirect('store:factura_detail', factura_id=factura.pk)
+
+
+@rol_requerido(PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR)
+@require_POST
+def settle_repair_view(request, repair_order_id):
+    repair_order = get_object_or_404(
+        OrdenFalla.objects.select_related('taller', 'cliente'),
+        pk=repair_order_id,
+    )
+    try:
+        discount = Decimal(
+            (request.POST.get('discount') or '0.00').strip().replace(',', '.')
+        )
+    except (InvalidOperation, ValueError):
+        messages.error(request, 'El descuento debe ser un monto válido.')
+        return redirect(f'{reverse("orden_detalle", args=[repair_order_id])}#presupuesto')
+    tax_exempt = request.POST.get('tax_exempt') == 'on'
+    try:
+        payments = parse_payments_from_post(
+            request.POST,
+            default_amount=repair_order.importe_cobrable,
+            files_data=request.FILES,
+        )
+        factura = settle_repair_order(
+            repair_order=repair_order,
+            user=request.user,
+            discount=discount,
+            tax_exempt=tax_exempt,
+            payments=payments,
+            allow_partial=True,
+        )
+    except ValidationError as exc:
+        for error in exc.messages:
+            messages.error(request, error)
+    else:
+        messages.success(
+            request,
+            f'Factura {factura.numero} ({factura.get_status_display()}) · Pagado ${factura.paid_amount:.2f} de ${factura.total:.2f}.',
+        )
+    return redirect(f'{reverse("orden_detalle", args=[repair_order_id])}#presupuesto')
+
+
+@rol_requerido(PerfilUsuario.Rol.CLIENTE)
+@require_POST
+def client_add_repair_product(request, repair_order_id, product_id):
+    try:
+        item = client_add_repair_item(
+            repair_order_id=repair_order_id,
+            product_id=product_id,
+            quantity=request.POST.get('quantity', '1'),
+            user=request.user,
+        )
+    except ValidationError as exc:
+        for error in exc.messages:
+            messages.error(request, error)
+    else:
+        messages.success(
+            request,
+            f'{item.description_snapshot} agregado a tu orden de reparación.',
+        )
+    return redirect(f'{reverse("orden_detalle", args=[repair_order_id])}#presupuesto')
+
+
+@rol_requerido(PerfilUsuario.Rol.ADMIN)
+def store_settings(request):
+    workshops = Taller.objects.filter(activo=True)
+    if request.method == 'POST':
+        action = request.POST.get('action', '').strip()
+        if action == 'set_rate':
+            try:
+                rate_val = parse_regional_decimal(
+                    request.POST.get('rate_bs', ''),
+                    field_label='tasa_bs',
+                ).quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP)
+                if rate_val <= 0:
+                    raise ValidationError('La tasa debe ser mayor que cero.')
+                rate_date_str = request.POST.get('rate_date', '').strip()
+                rate_date = (
+                    timezone.datetime.strptime(rate_date_str, '%Y-%m-%d').date()
+                    if rate_date_str
+                    else timezone.localdate()
+                )
+                ExchangeRate.objects.update_or_create(
+                    rate_date=rate_date,
+                    defaults={
+                        'rate_bs': rate_val,
+                        'source': 'Manual',
+                        'updated_by': request.user,
+                    },
+                )
+            except (ValidationError, ValueError) as exc:
+                errors = exc.messages if isinstance(exc, ValidationError) else ['Fecha de tasa inválida.']
+                for error in errors:
+                    messages.error(request, error)
+            else:
+                messages.success(request, f'Tasa del día actualizada a {rate_val:.2f} Bs/$.')
+            return redirect('store:store_settings')
+
+        if action == 'sync_bcv':
+            rate_obj = sync_bcv_rate(user=request.user)
+            if rate_obj:
+                messages.success(
+                    request,
+                    f'Tasa {rate_obj.source} sincronizada: {rate_obj.rate_bs:.4f} Bs/$ (vigencia {rate_obj.rate_date:%d/%m/%Y}).',
+                )
+            else:
+                messages.error(
+                    request,
+                    'No se pudo obtener la tasa desde el BCV ni desde el respaldo. Ingrésala manualmente.',
+                )
+            return redirect('store:store_settings')
+
+
+        if action == 'set_iva':
+            workshop_id = request.POST.get('workshop', '').strip()
+            workshop = workshops.filter(pk=workshop_id).first()
+            if not workshop:
+                messages.error(request, 'Selecciona un taller válido para configurar el IVA.')
+            else:
+                try:
+                    iva_val = parse_regional_decimal(
+                        request.POST.get('iva_percentage', ''),
+                        field_label='iva_percentage',
+                    ).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                    if iva_val > Decimal('100.00'):
+                        raise ValidationError('El IVA no puede ser mayor a 100%.')
+                    WorkshopTaxConfiguration.objects.update_or_create(
+                        workshop=workshop,
+                        defaults={
+                            'iva_percentage': iva_val,
+                            'updated_by': request.user,
+                        },
+                    )
+                except ValidationError as exc:
+                    for error in exc.messages:
+                        messages.error(request, error)
+                else:
+                    messages.success(
+                        request,
+                        f'IVA de {workshop.nombre} actualizado a {iva_val:.2f}%.',
+                    )
+            return redirect('store:store_settings')
+
+        if action == 'add_account':
+            method = request.POST.get('method', '').strip()
+            workshop_id = request.POST.get('workshop', '').strip()
+            title = request.POST.get('title', '').strip()
+            bank_name = request.POST.get('bank_name', '').strip()
+            phone = request.POST.get('phone', '').strip()
+            document_id = request.POST.get('document_id', '').strip()
+            account_number = request.POST.get('account_number', '').strip()
+            account_type = request.POST.get('account_type', '').strip()
+            account_holder = request.POST.get('account_holder', '').strip()
+            email_or_id = request.POST.get('email_or_id', '').strip()
+            instructions = request.POST.get('instructions', '').strip()
+            details = request.POST.get('details', '').strip()
+            qr_image = request.FILES.get('qr_image')
+
+            if method not in set(PaymentMethod.values):
+                messages.error(request, 'Selecciona una forma de pago válida.')
+            else:
+                error_msg = None
+                if not details:
+                    if method == PaymentMethod.PAGO_MOVIL:
+                        if not (bank_name and phone and document_id):
+                            error_msg = 'Pago Móvil requiere Banco, Teléfono y Cédula/RIF.'
+                    elif method == PaymentMethod.TRANSFERENCIA:
+                        if not (bank_name and account_number and account_type and account_holder and document_id):
+                            error_msg = 'Transferencia requiere Banco, Cuenta (20 dígitos), Tipo, Titular y Cédula/RIF.'
+                        elif not (account_number.isdigit() and len(account_number) == 20):
+                            error_msg = 'El número de cuenta bancaria debe tener exactamente 20 dígitos.'
+                    elif method == PaymentMethod.ZELLE:
+                        if not (email_or_id and account_holder):
+                            error_msg = 'Zelle requiere Correo/Teléfono y Nombre del titular.'
+                    elif method == PaymentMethod.BINANCE:
+                        if not email_or_id:
+                            error_msg = 'Binance Pay requiere Correo, Pay ID o Nickname.'
+                    elif method in (PaymentMethod.EFECTIVO_USD, PaymentMethod.EFECTIVO_BS):
+                        if not instructions:
+                            error_msg = 'Indica las instrucciones para el pago en efectivo.'
+
+                if error_msg:
+                    messages.error(request, error_msg)
+                else:
+                    workshop = workshops.filter(pk=workshop_id).first() if workshop_id else None
+                    acc = CompanyPaymentAccount.objects.create(
+                        workshop=workshop,
+                        method=method,
+                        title=title,
+                        bank_name=bank_name,
+                        phone=phone,
+                        document_id=document_id,
+                        account_number=account_number,
+                        account_type=account_type,
+                        account_holder=account_holder,
+                        email_or_id=email_or_id,
+                        qr_image=qr_image,
+                        instructions=instructions,
+                        details=details,
+                        is_active=True,
+                    )
+                    messages.success(request, f'Cuenta "{acc.title}" agregada.')
+            return redirect('store:store_settings')
+
+
+    tax_by_workshop = {
+        cfg.workshop_id: cfg.iva_percentage
+        for cfg in WorkshopTaxConfiguration.objects.filter(workshop__in=workshops)
+    }
+    workshop_taxes = [
+        {'workshop': w, 'iva_percentage': tax_by_workshop.get(w.pk, Decimal('0.00'))}
+        for w in workshops
+    ]
+
+    return render(request, 'store/settings.html', {
+        'title': 'Tasa, IVA y cuentas de pago',
+        'current_rate': ExchangeRate.current(),
+        'today_iso': timezone.localdate().isoformat(),
+        'accounts': CompanyPaymentAccount.objects.select_related('workshop').all(),
+        'workshops': workshops,
+        'workshop_taxes': workshop_taxes,
+        'payment_methods': PaymentMethod.choices,
+        'venezuela_banks': VENEZUELA_BANKS,
+        'account_types': CompanyPaymentAccount.AccountType.choices,
+    })
+
+
+@rol_requerido(PerfilUsuario.Rol.ADMIN)
+@require_POST
+def store_account_toggle(request, account_id):
+    account = get_object_or_404(CompanyPaymentAccount, pk=account_id)
+    account.is_active = not account.is_active
+    account.save(update_fields=['is_active'])
+    messages.success(request, f'Cuenta "{account.title}" actualizada.')
+    return redirect('store:store_settings')
+
+
+
+@rol_requerido(PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR)
+@require_POST
+def pago_verify(request, pago_id, decision):
+    try:
+        pago = verify_pago(pago_id=pago_id, decision=decision, user=request.user)
+    except ValidationError as exc:
+        for error in exc.messages:
+            messages.error(request, error)
+        return redirect('store:factura_list')
+    messages.success(
+        request,
+        f'Pago #{pago.pk} marcado como {pago.get_verification_status_display()}.',
+    )
+    return redirect('store:factura_detail', factura_id=pago.factura_id)

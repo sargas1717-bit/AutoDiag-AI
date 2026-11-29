@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load store_extras %}
 
 {% block title %}{{ title }}{% endblock %}
 
@@ -228,17 +229,21 @@
                                         <td>{{ item.get_approval_status_display }}</td>
                                         <td>${{ item.line_total|floatformat:2 }}</td>
                                         <td>
-                                            {% if es_cliente_dueno and item.approval_status == "pending_customer" %}
-                                                <div class="button-row">
-                                                    <form method="post" action="{% url 'store:decide_repair_product' item.order.pk item.pk 'approved' %}">
-                                                        {% csrf_token %}
-                                                        <button class="btn primary" type="submit">Aprobar</button>
-                                                    </form>
-                                                    <form method="post" action="{% url 'store:decide_repair_product' item.order.pk item.pk 'rejected' %}">
-                                                        {% csrf_token %}
-                                                        <button class="btn secondary" type="submit">Rechazar</button>
-                                                    </form>
-                                                </div>
+                                            {% if es_cliente_dueno or puede_aprobar_walkin_repuesto %}
+                                                {% if item.approval_status == "pending_customer" %}
+                                                    <div class="button-row">
+                                                        <form method="post" action="{% url 'store:decide_repair_product' item.order.pk item.pk 'approved' %}">
+                                                            {% csrf_token %}
+                                                            <button class="btn primary" type="submit">Aprobar</button>
+                                                        </form>
+                                                        <form method="post" action="{% url 'store:decide_repair_product' item.order.pk item.pk 'rejected' %}">
+                                                            {% csrf_token %}
+                                                            <button class="btn secondary" type="submit">Rechazar</button>
+                                                        </form>
+                                                    </div>
+                                                {% else %}
+                                                    <span class="help">—</span>
+                                                {% endif %}
                                             {% else %}
                                                 <span class="help">—</span>
                                             {% endif %}
@@ -281,6 +286,122 @@
                         <p class="empty">No hay productos activos para consultar.</p>
                     {% endif %}
                     <p class="help">El cliente debe aprobar cada repuesto antes de descontar existencias.</p>
+                {% endif %}
+
+                {% if puede_agregar_repuesto_cliente %}
+                    <h3 style="margin-top: 20px;">Elegir repuestos de la tienda para tu orden</h3>
+                    {% if repair_products %}
+                        <div class="repair-product-grid">
+                            {% for product in repair_products %}
+                                <article class="repair-product">
+                                    <div>
+                                        <strong>{{ product.name }}</strong>
+                                        <p class="help">{{ product.category.name }} · SKU {{ product.sku }}</p>
+                                        <p class="help">Disponible en {{ orden.taller.nombre }}: {{ product.repair_available }} {{ product.get_unit_display }}</p>
+                                    </div>
+                                    <strong>{{ product.sale_price|usd_bs:exchange_rate }}</strong>
+                                    <form method="post" action="{% url 'store:client_add_repair_product' orden.pk product.pk %}">
+                                        {% csrf_token %}
+                                        <label class="field">
+                                            <span>Cantidad</span>
+                                            <input type="number" name="quantity" min="0.001" step="0.001" value="1">
+                                        </label>
+                                        <button class="btn primary" type="submit" {% if product.repair_available <= 0 %}disabled{% endif %}>
+                                            Agregar a mi orden
+                                        </button>
+                                    </form>
+                                </article>
+                            {% endfor %}
+                        </div>
+                    {% else %}
+                        <p class="empty">No hay productos activos en la tienda para esta sede.</p>
+                    {% endif %}
+                {% endif %}
+
+                {% if es_admin_operativo %}
+                    <div class="card" style="margin-top: 24px;">
+                        <span class="eyebrow">Caja y Facturación</span>
+                        {% if factura_orden %}
+                            <div class="order-card-head">
+                                <h3>Factura {{ factura_orden.numero }}</h3>
+                                <span class="status {% if factura_orden.status == 'pagada' %}{% else %}warning{% endif %}">
+                                    {{ factura_orden.get_status_display }}
+                                </span>
+                            </div>
+                            <div class="kv">
+                                <span>Total facturado</span><strong>${{ factura_orden.total|floatformat:2 }}</strong>
+                                <span>Pagado</span><strong>${{ factura_orden.paid_amount|floatformat:2 }}</strong>
+                                <span>Saldo pendiente</span><strong>${{ factura_orden.pending_amount|floatformat:2 }}</strong>
+                            </div>
+                            {% if factura_orden.pagos.all %}
+                                <ul style="margin-top: 12px;">
+                                    {% for pago in factura_orden.pagos.all %}
+                                        <li>{{ pago.get_method_display }} · ${{ pago.amount|floatformat:2 }}{% if pago.reference %} (Ref: {{ pago.reference }}){% endif %} · {{ pago.recorded_at|date:"d/m/Y H:i" }}</li>
+                                    {% endfor %}
+                                </ul>
+                            {% endif %}
+                            <div class="button-row" style="margin-top: 12px;">
+                                <a class="btn secondary" href="{% url 'store:factura_detail' factura_orden.pk %}">Ver / Enviar factura</a>
+                            </div>
+                            {% if factura_orden.status != 'pagada' and factura_orden.status != 'anulada' %}
+                                <form method="post" action="{% url 'store:settle_repair' orden.pk %}" class="inline-form" style="margin-top: 14px;">
+                                    {% csrf_token %}
+                                    <div class="field">
+                                        <label>Forma de pago (abono/saldo)</label>
+                                        <select name="payment_method">
+                                            {% for method_val, method_label in payment_methods %}
+                                                <option value="{{ method_val }}">{{ method_label }}</option>
+                                            {% endfor %}
+                                        </select>
+                                    </div>
+                                    <div class="field">
+                                        <label>Monto ($)</label>
+                                        <input type="text" name="payment_amount" value="{{ factura_orden.pending_amount|floatformat:2 }}" required>
+                                    </div>
+                                    <div class="field">
+                                        <label>Referencia</label>
+                                        <input type="text" name="payment_reference" placeholder="Opcional">
+                                    </div>
+                                    <button class="btn primary" type="submit">Registrar pago</button>
+                                </form>
+                            {% endif %}
+                        {% elif importe_cobrable > 0 %}
+                            <h3>Facturar y registrar cobro</h3>
+                            <p class="help">Consolida partidas manuales aprobadas y repuestos de tienda aprobados (IVA de sede: {{ iva_taller|floatformat:2 }}%).</p>
+                            <form method="post" action="{% url 'store:settle_repair' orden.pk %}" class="order-edit-grid" style="margin-top: 12px;">
+                                {% csrf_token %}
+                                <label class="field">
+                                    <span>Descuento ($)</span>
+                                    <input type="text" name="discount" value="0.00">
+                                </label>
+                                <label class="field">
+                                    <span>Forma de pago</span>
+                                    <select name="payment_method">
+                                        {% for method_val, method_label in payment_methods %}
+                                            <option value="{{ method_val }}">{{ method_label }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </label>
+                                <label class="field">
+                                    <span>Monto a pagar ($)</span>
+                                    <input type="text" name="payment_amount" value="{{ importe_cobrable|floatformat:2 }}" required>
+                                </label>
+                                <label class="field">
+                                    <span>Referencia</span>
+                                    <input type="text" name="payment_reference" placeholder="Opcional">
+                                </label>
+                                <label class="pos-tax-toggle" style="display:flex; align-items:center; gap:8px;">
+                                    <input type="checkbox" name="tax_exempt" style="width:auto;">
+                                    Exonerar IVA ({{ iva_taller|floatformat:2 }}%)
+                                </label>
+                                <div class="button-row">
+                                    <button class="btn primary" type="submit">Emitir factura y cobrar</button>
+                                </div>
+                            </form>
+                        {% else %}
+                            <p class="empty">Aprueba al menos una partida o repuesto para habilitar el cobro.</p>
+                        {% endif %}
+                    </div>
                 {% endif %}
             </div>
         </section>

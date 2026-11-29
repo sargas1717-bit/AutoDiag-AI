@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load store_extras %}
 
 {% block title %}Mi carrito | AutoDiag AI{% endblock %}
 
@@ -54,13 +55,65 @@
             </table>
         </div>
         <div class="cart-footer">
-            <a class="btn secondary" href="{% url 'store:catalog' %}?workshop={{ selected_workshop.pk }}">Seguir comprando</a>
-            <div class="cart-total">
-                <span>Subtotal solicitado</span>
-                <strong>${{ subtotal }}</strong>
-                <form method="post" action="{% url 'store:submit_cart' %}">
+            <div style="flex: 1 1 320px;">
+                <a class="btn secondary" href="{% url 'store:catalog' %}?workshop={{ selected_workshop.pk }}">Seguir comprando</a>
+                <div class="card" style="margin-top: 16px;">
+                    <h3>Datos de la empresa para pagar</h3>
+                    {% if payment_accounts %}
+                        <ul id="cart-payment-accounts">
+                            {% for acc in payment_accounts %}
+                                <li data-pay-method="{{ acc.method }}">
+                                    <strong>{{ acc.get_method_display }} · {{ acc.title }}</strong><br>
+                                    <span class="help">{{ acc.details|linebreaksbr }}</span>
+                                    {% if acc.qr_image %}
+                                        <br><img src="{{ acc.qr_image.url }}" alt="QR {{ acc.title }}" style="max-height: 110px; margin-top: 6px; border-radius: 8px;">
+                                    {% endif %}
+                                </li>
+                            {% endfor %}
+                        </ul>
+                        <p id="cart-no-account-msg" class="help" hidden>No hay cuenta registrada para esta forma de pago; puedes coordinar con el taller o pagar en caja.</p>
+                    {% else %}
+                        <p class="empty">El administrador aún no ha configurado cuentas de pago en Administración → Tasa del día y cuentas de pago.</p>
+                    {% endif %}
+                </div>
+            </div>
+            <div class="cart-total" style="flex: 1 1 320px;">
+                <span>Subtotal: ${{ subtotal|floatformat:2 }} · IVA ({{ iva_percentage|floatformat:2 }}%): ${{ totals.tax_amount|floatformat:2 }}</span>
+                <strong>{{ totals.total|usd_bs:exchange_rate }}</strong>
+                <form method="post" action="{% url 'store:submit_cart' %}" enctype="multipart/form-data" style="width: 100%; max-width: 360px;">
                     {% csrf_token %}
-                    <button class="btn primary" type="submit">Enviar solicitud</button>
+                    <label class="field">
+                        <span>Forma de pago</span>
+                        <select name="payment_method" id="cart-payment-method">
+                            {% for method_val, method_label in payment_methods %}
+                                <option value="{{ method_val }}">{{ method_label }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    {% if payment_accounts %}
+                        <label class="field">
+                            <span>Cuenta receptora (opcional)</span>
+                            <select name="company_account" id="cart-company-account">
+                                <option value="">-- Seleccionar cuenta --</option>
+                                {% for acc in payment_accounts %}
+                                    <option value="{{ acc.pk }}" data-pay-method="{{ acc.method }}">{{ acc.get_method_display }} · {{ acc.title }}</option>
+                                {% endfor %}
+                            </select>
+                        </label>
+                    {% endif %}
+                    <label class="field">
+                        <span>Número de referencia (si aplica)</span>
+                        <input type="text" name="payment_reference" placeholder="Ej. #123456">
+                    </label>
+                    <label class="field">
+                        <span>Comprobante / Capture (opcional)</span>
+                        <input type="file" name="receipt_image" accept="image/*">
+                    </label>
+                    <label class="field">
+                        <span>Nota de pago (opcional)</span>
+                        <input type="text" name="payment_note" placeholder="Banco emisor o comentario">
+                    </label>
+                    <button class="btn primary" type="submit">Enviar compra y referencia</button>
                 </form>
             </div>
         </div>
@@ -95,4 +148,26 @@
         .cart-total { justify-items: start; }
     }
 </style>
+<script>
+    (function () {
+        const select = document.getElementById('cart-payment-method');
+        const list = document.getElementById('cart-payment-accounts');
+        const emptyMsg = document.getElementById('cart-no-account-msg');
+        if (!select || !list) return;
+
+        function filterAccounts() {
+            const method = select.value;
+            let visible = 0;
+            list.querySelectorAll('li[data-pay-method]').forEach(function (li) {
+                const match = li.dataset.payMethod === method;
+                li.hidden = !match;
+                if (match) visible += 1;
+            });
+            if (emptyMsg) emptyMsg.hidden = visible > 0;
+        }
+
+        select.addEventListener('change', filterAccounts);
+        filterAccounts();
+    })();
+</script>
 {% endblock %}

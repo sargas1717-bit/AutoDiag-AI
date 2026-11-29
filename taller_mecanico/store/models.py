@@ -9,6 +9,36 @@ from django.utils import timezone
 from workshop.models import OrdenFalla, Taller
 
 
+class PaymentMethod(models.TextChoices):
+    EFECTIVO_USD = 'efectivo_usd', 'Efectivo ($)'
+    EFECTIVO_BS = 'efectivo_bs', 'Efectivo (Bs)'
+    PAGO_MOVIL = 'pago_movil', 'Pago Móvil'
+    TRANSFERENCIA = 'transferencia', 'Transferencia'
+    PUNTO_VENTA = 'punto_venta', 'Punto de venta'
+    ZELLE = 'zelle', 'Zelle'
+    BINANCE = 'binance', 'Binance'
+    OTRO = 'otro', 'Otro'
+
+
+VENEZUELA_BANKS = [
+    'Banesco',
+    'Banco de Venezuela',
+    'Mercantil',
+    'BBVA Provincial',
+    'BNC (Banco Nacional de Crédito)',
+    'Bancamiga',
+    'Banco del Tesoro',
+    'Banco Bicentenario',
+    'Banco Exterior',
+    'Banplus',
+    'Banco Plaza',
+    'Fondo Común (BFC)',
+    'Banco Activo',
+    'Venezolano de Crédito',
+    'Otro',
+]
+
+
 class ProductCategory(models.Model):
     name = models.CharField('Nombre', max_length=80, unique=True)
     is_active = models.BooleanField('Activa', default=True)
@@ -216,6 +246,31 @@ class Order(models.Model):
     total = models.DecimalField(
         'Total', max_digits=12, decimal_places=2, default=Decimal('0.00')
     )
+    reported_payment_method = models.CharField(
+        'Forma de pago reportada',
+        max_length=20,
+        choices=PaymentMethod.choices,
+        blank=True,
+    )
+    reported_payment_reference = models.CharField(
+        'Referencia reportada', max_length=80, blank=True
+    )
+    reported_payment_note = models.CharField(
+        'Nota de pago del cliente', max_length=200, blank=True
+    )
+    reported_company_account = models.ForeignKey(
+        'CompanyPaymentAccount',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='reported_orders',
+        verbose_name='Cuenta receptora reportada',
+    )
+    reported_receipt_image = models.ImageField(
+        'Comprobante / Capture reportado',
+        upload_to='store/receipts/',
+        blank=True,
+    )
     paid_at = models.DateTimeField('Pagada el', null=True, blank=True)
     paid_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -381,3 +436,316 @@ class InventoryMovement(models.Model):
 
     def __str__(self):
         return f'{self.get_movement_type_display()} {self.quantity} - {self.stock}'
+
+
+class Factura(models.Model):
+    class Status(models.TextChoices):
+        EMITIDA = 'emitida', 'Emitida'
+        ABONADA = 'abonada', 'Abonada'
+        PAGADA = 'pagada', 'Pagada'
+        ANULADA = 'anulada', 'Anulada'
+
+    numero = models.CharField('Número', max_length=24, unique=True)
+    workshop = models.ForeignKey(
+        Taller,
+        on_delete=models.PROTECT,
+        related_name='facturas',
+        verbose_name='Taller',
+    )
+    store_order = models.OneToOneField(
+        Order,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='factura',
+        verbose_name='Orden de tienda',
+    )
+    repair_order = models.OneToOneField(
+        OrdenFalla,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='factura',
+        verbose_name='Orden de reparación',
+    )
+    customer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='facturas',
+        verbose_name='Cliente',
+    )
+    customer_name = models.CharField('Nombre del cliente', max_length=150, blank=True)
+    customer_phone = models.CharField('Teléfono', max_length=40, blank=True)
+    customer_email = models.EmailField('Correo', blank=True)
+    subtotal = models.DecimalField('Subtotal', max_digits=12, decimal_places=2, default=Decimal('0.00'))
+    discount = models.DecimalField(
+        'Descuento',
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        validators=[MinValueValidator(Decimal('0.00'))],
+    )
+    iva_percentage = models.DecimalField(
+        'IVA aplicado (%)',
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal('0.00'),
+    )
+    tax_exempt = models.BooleanField('Exonerada de IVA', default=False)
+    tax_amount = models.DecimalField('Impuesto', max_digits=12, decimal_places=2, default=Decimal('0.00'))
+    total = models.DecimalField('Total', max_digits=12, decimal_places=2, default=Decimal('0.00'))
+    paid_amount = models.DecimalField('Monto pagado', max_digits=12, decimal_places=2, default=Decimal('0.00'))
+    exchange_rate_bs = models.DecimalField(
+        'Tasa del día aplicada (Bs/$)',
+        max_digits=12,
+        decimal_places=4,
+        null=True,
+        blank=True,
+    )
+    status = models.CharField('Estado', max_length=16, choices=Status.choices, default=Status.EMITIDA)
+    issued_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='facturas_emitidas',
+        verbose_name='Emitida por',
+    )
+    issued_at = models.DateTimeField('Emitida el', default=timezone.now, editable=False)
+    paid_at = models.DateTimeField('Pagada el', null=True, blank=True)
+
+    class Meta:
+        ordering = ['-issued_at', '-pk']
+        verbose_name = 'Factura'
+        verbose_name_plural = 'Facturas'
+
+    @classmethod
+    def generar_numero(cls):
+        anio = timezone.localdate().year
+        prefijo = f'FAC-{anio}-'
+        ultimo = (
+            cls.objects.filter(numero__startswith=prefijo)
+            .order_by('-numero')
+            .values_list('numero', flat=True)
+            .first()
+        )
+        correlativo = int(ultimo.split('-')[-1]) + 1 if ultimo else 1
+        return f'{prefijo}{correlativo:03d}'
+
+    def save(self, *args, **kwargs):
+        if not self.numero:
+            self.numero = self.generar_numero()
+        super().save(*args, **kwargs)
+
+    @property
+    def pending_amount(self):
+        return max(Decimal('0.00'), self.total - self.paid_amount)
+
+    @property
+    def display_customer(self):
+        if self.customer_name:
+            return self.customer_name
+        if self.customer_id:
+            return self.customer.get_full_name() or self.customer.get_username()
+        return 'Cliente de mostrador'
+
+    def __str__(self):
+        return f'{self.numero} · ${self.total:.2f} ({self.get_status_display()})'
+
+
+class Pago(models.Model):
+    Method = PaymentMethod
+
+    class VerificationStatus(models.TextChoices):
+        PENDIENTE = 'pendiente', 'Pendiente'
+        APROBADO = 'aprobado', 'Aprobado'
+        RECHAZADO = 'rechazado', 'Rechazado'
+
+    factura = models.ForeignKey(
+        Factura,
+        on_delete=models.PROTECT,
+        related_name='pagos',
+        verbose_name='Factura',
+    )
+    company_account = models.ForeignKey(
+        'CompanyPaymentAccount',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='pagos',
+        verbose_name='Cuenta receptora',
+    )
+    method = models.CharField('Forma de pago', max_length=20, choices=Method.choices)
+    amount = models.DecimalField(
+        'Monto',
+        max_digits=12,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal('0.01'))],
+    )
+    reference = models.CharField('Referencia', max_length=80, blank=True)
+    receipt_image = models.ImageField(
+        'Comprobante / Capture',
+        upload_to='store/receipts/',
+        blank=True,
+    )
+    verification_status = models.CharField(
+        'Estado de verificación',
+        max_length=16,
+        choices=VerificationStatus.choices,
+        default=VerificationStatus.APROBADO,
+    )
+    verified_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='pagos_verificados',
+        verbose_name='Verificado por',
+    )
+    verified_at = models.DateTimeField('Verificado el', null=True, blank=True)
+    exchange_rate_bs = models.DecimalField(
+        'Tasa del día aplicada (Bs/$)',
+        max_digits=12,
+        decimal_places=4,
+        null=True,
+        blank=True,
+    )
+    note = models.CharField('Nota', max_length=200, blank=True)
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='pagos_registrados',
+        verbose_name='Registrado por',
+    )
+    recorded_at = models.DateTimeField('Fecha', default=timezone.now, editable=False)
+
+    class Meta:
+        ordering = ['recorded_at', 'pk']
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(amount__gt=0),
+                name='store_pago_amount_positive',
+            ),
+        ]
+        verbose_name = 'Pago'
+        verbose_name_plural = 'Pagos'
+
+    def __str__(self):
+        ref = f' ({self.reference})' if self.reference else ''
+        return f'{self.get_method_display()} ${self.amount:.2f}{ref}'
+
+
+class ExchangeRate(models.Model):
+    rate_bs = models.DecimalField(
+        'Tasa (Bs por 1 USD)',
+        max_digits=12,
+        decimal_places=4,
+        validators=[MinValueValidator(Decimal('0.0001'))],
+    )
+    rate_date = models.DateField(
+        'Fecha de vigencia',
+        default=timezone.localdate,
+        unique=True,
+    )
+    source = models.CharField(
+        'Origen',
+        max_length=50,
+        default='Manual',
+    )
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='store_exchange_rates',
+        verbose_name='Actualizado por',
+    )
+    updated_at = models.DateTimeField('Actualizado', auto_now=True)
+
+    class Meta:
+        ordering = ['-rate_date', '-updated_at', '-pk']
+        verbose_name = 'Tasa de cambio'
+        verbose_name_plural = 'Tasas de cambio'
+
+    @classmethod
+    def current(cls, for_date=None):
+        target = for_date or timezone.localdate()
+        return cls.objects.filter(rate_date__lte=target).first() or cls.objects.first()
+
+    def __str__(self):
+        return f'{self.rate_bs} Bs/$ ({self.rate_date:%d/%m/%Y} · {self.source})'
+
+
+class CompanyPaymentAccount(models.Model):
+    class AccountType(models.TextChoices):
+        CORRIENTE = 'corriente', 'Corriente'
+        AHORRO = 'ahorro', 'Ahorro'
+
+    workshop = models.ForeignKey(
+        Taller,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='payment_accounts',
+        verbose_name='Taller (opcional, vacío = todas las sedes)',
+    )
+    method = models.CharField(
+        'Forma de pago',
+        max_length=20,
+        choices=PaymentMethod.choices,
+    )
+    title = models.CharField('Título / Banco', max_length=100)
+    bank_name = models.CharField('Banco', max_length=80, blank=True)
+    phone = models.CharField('Teléfono', max_length=30, blank=True)
+    document_id = models.CharField('Cédula o RIF', max_length=30, blank=True)
+    account_number = models.CharField('Número de cuenta (20 dígitos)', max_length=20, blank=True)
+    account_type = models.CharField(
+        'Tipo de cuenta',
+        max_length=16,
+        choices=AccountType.choices,
+        blank=True,
+    )
+    account_holder = models.CharField('Titular / Razón social', max_length=120, blank=True)
+    email_or_id = models.CharField('Correo / Pay ID / Nickname', max_length=120, blank=True)
+    qr_image = models.ImageField('Imagen QR (opcional)', upload_to='store/payment_qr/', blank=True)
+    instructions = models.TextField('Instrucciones / Nota', blank=True)
+    details = models.TextField('Resumen de datos de la cuenta', blank=True)
+    is_active = models.BooleanField('Activa', default=True)
+    created_at = models.DateTimeField('Creada', auto_now_add=True)
+
+    class Meta:
+        ordering = ['method', 'title']
+        verbose_name = 'Cuenta de pago de la empresa'
+        verbose_name_plural = 'Cuentas de pago de la empresa'
+
+    def build_summary(self):
+        parts = []
+        if self.bank_name:
+            parts.append(f'Banco: {self.bank_name}')
+        if self.account_type:
+            parts.append(f'Tipo: {self.get_account_type_display()}')
+        if self.account_number:
+            parts.append(f'Cuenta: {self.account_number}')
+        if self.account_holder:
+            parts.append(f'Titular: {self.account_holder}')
+        if self.document_id:
+            parts.append(f'Cédula/RIF: {self.document_id}')
+        if self.phone:
+            parts.append(f'Teléfono: {self.phone}')
+        if self.email_or_id:
+            parts.append(f'ID / Correo: {self.email_or_id}')
+        if self.instructions:
+            parts.append(self.instructions)
+        return '\n'.join(parts)
+
+    def save(self, *args, **kwargs):
+        summary = self.build_summary()
+        if summary:
+            self.details = summary
+        if not self.title:
+            self.title = self.bank_name or self.account_holder or self.get_method_display()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        scope = self.workshop.nombre if self.workshop_id else 'Todas las sedes'
+        return f'{self.get_method_display()} - {self.title} ({scope})'

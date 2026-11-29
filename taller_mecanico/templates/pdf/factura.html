@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Factura {{ factura.numero }}</title>
+    <style>
+        @page { size: letter; margin: 1.5cm; }
+        body { font-family: Helvetica, Arial, sans-serif; color: #1e293b; font-size: 9.5pt; line-height: 1.4; }
+        .header { border-bottom: 2pt solid #0f172a; padding-bottom: 10pt; margin-bottom: 14pt; }
+        .title { font-size: 16pt; font-weight: bold; color: #0f172a; }
+        .meta { color: #475569; font-size: 8.5pt; }
+        h2 { font-size: 11pt; color: #0f172a; margin: 14pt 0 6pt; border-bottom: 1pt solid #cbd5e1; padding-bottom: 3pt; }
+        .table { width: 100%; border-collapse: collapse; margin-top: 6pt; }
+        .table th, .table td { border: 0.5pt solid #cbd5e1; padding: 5pt; text-align: left; }
+        .table th { background: #0f172a; color: #ffffff; font-size: 8.5pt; }
+        .num { text-align: right; }
+        .totals { width: 45%; margin-left: 55%; margin-top: 10pt; border-collapse: collapse; }
+        .totals td { padding: 4pt 6pt; border-bottom: 0.5pt solid #e2e8f0; }
+        .totals .grand { font-weight: bold; font-size: 11pt; border-top: 1.5pt solid #0f172a; }
+        .footer { margin-top: 20pt; border-top: 0.5pt solid #cbd5e1; padding-top: 6pt; text-align: center; font-size: 8pt; color: #64748b; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="title">AutoDiag AI · Comprobante {{ factura.numero }}</div>
+        <div class="meta">
+            Sede: {{ factura.workshop.nombre }} · Emitida: {{ factura.issued_at|date:"d/m/Y H:i" }} · Estado: {{ factura.get_status_display }}
+        </div>
+    </div>
+
+    <table class="table">
+        <tr>
+            <th>Cliente</th>
+            <td>{{ factura.display_customer }}</td>
+            <th>Teléfono</th>
+            <td>{{ factura.customer_phone|default:"—" }}</td>
+        </tr>
+        <tr>
+            <th>Correo</th>
+            <td>{{ factura.customer_email|default:"—" }}</td>
+            <th>Referencia</th>
+            <td>
+                {% if factura.repair_order_id %}
+                    Orden {{ factura.repair_order.codigo_orden }}
+                {% elif factura.store_order_id %}
+                    Tienda #{{ factura.store_order_id }}
+                {% else %}
+                    —
+                {% endif %}
+            </td>
+        </tr>
+    </table>
+
+    <h2>Detalle</h2>
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Tipo</th>
+                <th>Descripción</th>
+                <th class="num">Cant.</th>
+                <th class="num">Precio</th>
+                <th class="num">Subtotal</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in line_items %}
+                <tr>
+                    <td>{{ item.tipo }}</td>
+                    <td>{{ item.descripcion }}</td>
+                    <td class="num">{{ item.cantidad }}</td>
+                    <td class="num">${{ item.precio_unitario|floatformat:2 }}</td>
+                    <td class="num">${{ item.subtotal|floatformat:2 }}</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <table class="totals">
+        <tr><td>Subtotal</td><td class="num">${{ factura.subtotal|floatformat:2 }}</td></tr>
+        <tr><td>Descuento</td><td class="num">-${{ factura.discount|floatformat:2 }}</td></tr>
+        <tr>
+            <td>IVA {% if factura.tax_exempt %}(Exonerado){% else %}({{ factura.iva_percentage|floatformat:2 }}%){% endif %}</td>
+            <td class="num">${{ factura.tax_amount|floatformat:2 }}</td>
+        </tr>
+        <tr class="grand"><td>Total</td><td class="num">${{ factura.total|floatformat:2 }}</td></tr>
+        <tr><td>Pagado</td><td class="num">${{ factura.paid_amount|floatformat:2 }}</td></tr>
+        <tr><td>Saldo pendiente</td><td class="num">${{ factura.pending_amount|floatformat:2 }}</td></tr>
+    </table>
+
+    <h2>Formas de pago</h2>
+    {% if pagos %}
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Fecha</th>
+                    <th>Método</th>
+                    <th>Referencia</th>
+                    <th class="num">Monto</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for pago in pagos %}
+                    <tr>
+                        <td>{{ pago.recorded_at|date:"d/m/Y H:i" }}</td>
+                        <td>{{ pago.get_method_display }}</td>
+                        <td>{{ pago.reference|default:"—" }}</td>
+                        <td class="num">${{ pago.amount|floatformat:2 }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% else %}
+        <p>Sin pagos registrados.</p>
+    {% endif %}
+
+    <div class="footer">
+        Generado el {{ fecha_generacion|date:"d/m/Y H:i" }} · AutoDiag AI
+    </div>
+</body>
+</html>

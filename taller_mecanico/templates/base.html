@@ -862,6 +862,9 @@
                 <img src="{% static 'brand/autodiag_ai_logo_transparente_HD.png' %}" alt="AutoDiag AI" class="brand-logo">
             </a>
             <div class="topbar-right">
+                {% if exchange_rate %}
+                    <span class="status" title="Tasa del día">Tasa: Bs. {{ exchange_rate.rate_bs|floatformat:2 }} / $ ({{ exchange_rate.rate_date|date:"d/m/Y" }})</span>
+                {% endif %}
                 <div class="brand-sub">Taller mecánico · diagnóstico inteligente</div>
                 <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Cambiar tema">
                     <span id="theme-toggle-icon">☀️</span>
@@ -896,6 +899,7 @@
                             <summary class="nav-summary">Administración</summary>
                             <div class="nav-menu">
                                 <a href="{% url 'configurar_remitente' %}">Contacto y envío de reportes</a>
+                                <a href="{% url 'store:store_settings' %}">Tasa del día y cuentas de pago</a>
                             </div>
                         </details>
                     {% else %}

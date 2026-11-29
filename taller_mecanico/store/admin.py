@@ -4,9 +4,13 @@ from accounts.models import PerfilUsuario
 from accounts.permissions import rol_de
 
 from .models import (
+    CompanyPaymentAccount,
+    ExchangeRate,
+    Factura,
     InventoryMovement,
     Order,
     OrderItem,
+    Pago,
     Product,
     ProductCategory,
     WorkshopStock,
@@ -112,3 +116,28 @@ class OrderItemAdmin(ReadOnlyStoreAdmin):
     )
     list_filter = ('approval_status',)
     search_fields = ('sku_snapshot', 'description_snapshot', 'product__name')
+
+
+@admin.register(Factura)
+class FacturaAdmin(ReadOnlyStoreAdmin):
+    list_display = ('numero', 'workshop', 'display_customer', 'total', 'paid_amount', 'status', 'issued_at')
+    list_filter = ('status', 'workshop')
+    search_fields = ('numero', 'customer_name', 'customer__username')
+
+
+@admin.register(Pago)
+class PagoAdmin(ReadOnlyStoreAdmin):
+    list_display = ('factura', 'method', 'amount', 'reference', 'recorded_by', 'recorded_at')
+    list_filter = ('method',)
+    search_fields = ('factura__numero', 'reference')
+
+
+@admin.register(ExchangeRate)
+class ExchangeRateAdmin(StoreRoleAdminMixin, admin.ModelAdmin):
+    list_display = ('rate_bs', 'rate_date', 'source', 'updated_by', 'updated_at')
+
+
+@admin.register(CompanyPaymentAccount)
+class CompanyPaymentAccountAdmin(StoreRoleAdminMixin, admin.ModelAdmin):
+    list_display = ('title', 'method', 'workshop', 'is_active')
+    list_filter = ('method', 'is_active', 'workshop')

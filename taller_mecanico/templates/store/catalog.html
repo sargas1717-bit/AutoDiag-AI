@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load store_extras %}
 
 {% block title %}Catálogo | AutoDiag AI{% endblock %}
 
@@ -67,7 +68,7 @@
                             {% if product.is_favorite %}
                                 <span class="status">Favorito</span>
                             {% endif %}
-                            <strong>${{ product.sale_price }}</strong>
+                            <strong>{{ product.sale_price|usd_bs:exchange_rate }}</strong>
                             {% if rol_actual == "CLIENTE" %}
                                 <form method="post" action="{% url 'store:add_to_cart' product.pk %}">
                                     {% csrf_token %}
@@ -117,7 +118,7 @@
                                 <h2>{{ product.name }}</h2>
                                 <p>{{ product.manufacturer|default:"Fabricante sin especificar" }}</p>
                                 <p class="store-product-meta">{{ product.category.name }} · SKU {{ product.sku }}</p>
-                                <strong>${{ product.sale_price }}</strong>
+                                <strong>{{ product.sale_price|usd_bs:exchange_rate }}</strong>
                                 {% if rol_actual == "ADMIN" %}
                                     <form method="post" action="{% url 'store:product_image_upload' product.pk %}" enctype="multipart/form-data" class="store-thumb-form">
                                         {% csrf_token %}
