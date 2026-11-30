@@ -436,7 +436,39 @@ class ModelProviderTests(BaseDiagnosticoTest):
             args[1]['generationConfig']['responseMimeType'],
             'application/json',
         )
+        self.assertIn('responseSchema', args[1]['generationConfig'])
         self.assertEqual(resultado['causas_probables'][0]['probabilidad'], 60)
+
+    @override_settings(
+        DIAGNOSTICO_IA_PROVIDER='gemini',
+        GEMINI_API_KEY='fake-test-key',
+        GEMINI_MODEL='gemini-3.6-flash',
+    )
+    @patch('diagnostico_ia.services._post_json')
+    def test_gemini_acepta_gravedad_con_tilde_o_alias_de_sintoma(self, post_json):
+        self.crear_entrada()
+        payload = {
+            **self.RESPUESTA_MODELO,
+            'nivel_riesgo': 'PRECAUCIÓN',
+            'sintomas_normalizados': [
+                {
+                    'sistema': 'Frenos',
+                    'descripcion': 'Vibración en el pedal al frenar',
+                    'gravedad': 'ALTA',
+                },
+                'Ruido metálico leve en rueda delantera',
+            ],
+        }
+        post_json.return_value = {
+            'candidates': [{'content': {'parts': [{'text': json.dumps(payload)}]}}],
+        }
+
+        resultado, _ = procesar_orden(self.orden)
+
+        self.assertEqual(resultado['nivel_riesgo'], 'NO_MOVER_GRUA')
+        self.assertEqual(resultado['sintomas_normalizados'][0]['componente'], 'Frenos')
+        self.assertEqual(resultado['sintomas_normalizados'][0]['gravedad'], 'NO_MOVER_GRUA')
+        self.assertEqual(resultado['sintomas_normalizados'][1]['componente'], 'General')
 
     @override_settings(
         DIAGNOSTICO_IA_PROVIDER='ollama',

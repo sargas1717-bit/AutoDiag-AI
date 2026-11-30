@@ -205,6 +205,100 @@ def _ollama_modelos_respaldo():
     return destinos
 
 
+GEMINI_RESPONSE_SCHEMA = {
+    'type': 'OBJECT',
+    'properties': {
+        'sintomas_normalizados': {
+            'type': 'ARRAY',
+            'items': {
+                'type': 'OBJECT',
+                'properties': {
+                    'codigo': {'type': 'STRING'},
+                    'componente': {'type': 'STRING'},
+                    'sintoma': {'type': 'STRING'},
+                    'gravedad': {
+                        'type': 'STRING',
+                        'enum': ['PUEDE_RODAR', 'PRECAUCION', 'NO_MOVER_GRUA'],
+                    },
+                },
+                'required': ['componente', 'sintoma', 'gravedad'],
+            },
+        },
+        'causas_probables': {
+            'type': 'ARRAY',
+            'items': {
+                'type': 'OBJECT',
+                'properties': {
+                    'causa': {'type': 'STRING'},
+                    'probabilidad': {'type': 'NUMBER'},
+                },
+                'required': ['causa', 'probabilidad'],
+            },
+        },
+        'nivel_riesgo': {
+            'type': 'STRING',
+            'enum': ['PUEDE_RODAR', 'PRECAUCION', 'NO_MOVER_GRUA'],
+        },
+        'pruebas_taller_sugeridas': {
+            'type': 'ARRAY',
+            'items': {
+                'type': 'OBJECT',
+                'properties': {
+                    'prueba': {'type': 'STRING'},
+                    'procedimiento': {'type': 'STRING'},
+                    'valor_esperado': {'type': 'STRING'},
+                },
+                'required': ['prueba', 'procedimiento', 'valor_esperado'],
+            },
+        },
+    },
+    'required': [
+        'sintomas_normalizados',
+        'causas_probables',
+        'nivel_riesgo',
+        'pruebas_taller_sugeridas',
+    ],
+}
+
+
+def _normalizar_riesgo(valor, default=None):
+    limpio = normalizar_texto(str(valor or '')).replace('-', '_').replace(' ', '_')
+    if not limpio:
+        return default
+    if limpio in RIESGOS_VALIDOS:
+        return limpio
+    # NormalizarTexto lowercases, so compare uppercase too
+    upper = limpio.upper()
+    if upper in RIESGOS_VALIDOS:
+        return upper
+    alias = {
+        'PUEDE_RODAR': 'PUEDE_RODAR',
+        'BAJO': 'PUEDE_RODAR',
+        'BAJA': 'PUEDE_RODAR',
+        'LEVE': 'PUEDE_RODAR',
+        'NORMAL': 'PUEDE_RODAR',
+        'LOW': 'PUEDE_RODAR',
+        'PRECAUCION': 'PRECAUCION',
+        'MEDIO': 'PRECAUCION',
+        'MEDIA': 'PRECAUCION',
+        'MODERADO': 'PRECAUCION',
+        'MODERADA': 'PRECAUCION',
+        'ADVERTENCIA': 'PRECAUCION',
+        'MEDIUM': 'PRECAUCION',
+        'WARNING': 'PRECAUCION',
+        'NO_MOVER_GRUA': 'NO_MOVER_GRUA',
+        'ALTO': 'NO_MOVER_GRUA',
+        'ALTA': 'NO_MOVER_GRUA',
+        'CRITICO': 'NO_MOVER_GRUA',
+        'CRITICA': 'NO_MOVER_GRUA',
+        'GRAVE': 'NO_MOVER_GRUA',
+        'URGENTE': 'NO_MOVER_GRUA',
+        'HIGH': 'NO_MOVER_GRUA',
+        'CRITICAL': 'NO_MOVER_GRUA',
+    }
+    return alias.get(upper, default)
+
+
 def _consultar_gemini(prompt):
     if not settings.GEMINI_API_KEY:
         raise DiagnosticoIAError(
@@ -228,7 +322,8 @@ def _consultar_gemini(prompt):
                 'generationConfig': {
                     'temperature': 0.2,
                     'responseMimeType': 'application/json',
-                    'maxOutputTokens': 1200,
+                    'responseSchema': GEMINI_RESPONSE_SCHEMA,
+                    'maxOutputTokens': 2048,
                 },
             },
             headers={'x-goog-api-key': settings.GEMINI_API_KEY},
@@ -273,16 +368,42 @@ def _validar_respuesta_modelo(contenido):
         raise DiagnosticoIAError('El modelo no identificó síntomas en un formato válido.')
     sintomas_normalizados = []
     for indice, sintoma in enumerate(sintomas[:10], start=1):
+        if isinstance(sintoma, str):
+            descripcion = sintoma.strip()
+            if not descripcion:
+                raise DiagnosticoIAError('Un síntoma devuelto por el modelo no es válido.')
+            sintomas_normalizados.append({
+                'codigo': f'SINT-{indice:02d}',
+                'componente': 'General',
+                'sintoma': descripcion,
+                'gravedad': RIESGO_POR_DEFECTO,
+            })
+            continue
         if not isinstance(sintoma, dict):
             raise DiagnosticoIAError('Un síntoma devuelto por el modelo no es válido.')
-        componente = str(sintoma.get('componente', '')).strip()
-        descripcion = str(sintoma.get('sintoma', '')).strip()
-        gravedad = str(sintoma.get('gravedad', 'PRECAUCION')).strip().upper()
-        if not componente or not descripcion or gravedad not in RIESGOS_VALIDOS:
+        componente = str(
+            sintoma.get('componente')
+            or sintoma.get('sistema')
+            or sintoma.get('parte')
+            or sintoma.get('area')
+            or 'General'
+        ).strip()
+        descripcion = str(
+            sintoma.get('sintoma')
+            or sintoma.get('descripcion')
+            or sintoma.get('detalle')
+            or sintoma.get('nombre')
+            or ''
+        ).strip()
+        gravedad = _normalizar_riesgo(
+            sintoma.get('gravedad', RIESGO_POR_DEFECTO),
+            default=RIESGO_POR_DEFECTO,
+        )
+        if not descripcion:
             raise DiagnosticoIAError('Un síntoma devuelto por el modelo no es válido.')
         sintomas_normalizados.append({
             'codigo': str(sintoma.get('codigo') or f'SINT-{indice:02d}').strip(),
-            'componente': componente,
+            'componente': componente or 'General',
             'sintoma': descripcion,
             'gravedad': gravedad,
         })
@@ -321,7 +442,7 @@ def _validar_respuesta_modelo(contenido):
         for indice, causa in enumerate(causas_limpias, start=1)
     ]
 
-    nivel_riesgo = str(datos.get('nivel_riesgo', '')).strip().upper()
+    nivel_riesgo = _normalizar_riesgo(datos.get('nivel_riesgo', ''))
     if nivel_riesgo not in RIESGOS_VALIDOS:
         raise DiagnosticoIAError('El nivel de riesgo devuelto por el modelo no es válido.')
     pruebas = datos.get('pruebas_taller_sugeridas')
