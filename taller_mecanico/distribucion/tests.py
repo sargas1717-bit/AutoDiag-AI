@@ -209,6 +209,10 @@ class EnvioTests(BaseDistribucionTest):
             mensaje.attachments[0],
             (resultado['nombre_archivo'], b'%PDF-1.4 sample', 'application/pdf'),
         )
+        self.assertIn(self.orden.codigo_orden, resultado['nombre_archivo'])
+        self.assertIn(self.orden.ticket, resultado['nombre_archivo'])
+        self.assertEqual(len(mensaje.alternatives), 1)
+        self.assertEqual(mensaje.alternatives[0][1], 'text/html')
         self.assertIn('https://taller.example/seguimiento/token/', mensaje.body)
         self.assertIn('https://taller.example/seguimiento/token/reporte.pdf', mensaje.body)
         construir_pdf.assert_called_once_with(self.orden)

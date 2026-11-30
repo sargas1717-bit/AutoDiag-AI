@@ -2,126 +2,342 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
-    <title>Informe de Taller - {{ orden.codigo_orden }}</title>
+    <title>Informe de Taller - {{ orden.codigo_orden }} ({{ orden.ticket }})</title>
     <style>
-        @page { size: A4; margin: 18mm 16mm; }
-        body { font-family: Helvetica, Arial, sans-serif; font-size: 10pt; color: #1f2937; }
-        h1 { font-size: 18pt; color: #0f172a; margin: 0 0 4pt; }
-        h2 { font-size: 12pt; color: #0f172a; margin: 14pt 0 6pt; border-bottom: 1pt solid #cbd5e1; padding-bottom: 3pt; }
-        h3 { font-size: 10pt; color: #334155; margin: 10pt 0 4pt; }
-        p { margin: 3pt 0; line-height: 1.35; }
-        .header { text-align: center; border-bottom: 2pt solid #f59e0b; padding-bottom: 10pt; margin-bottom: 10pt; }
-        .order-code { font-size: 15pt; font-weight: bold; color: #b45309; }
-        .muted { color: #64748b; }
-        .grid { width: 100%; margin-top: 6pt; }
-        .grid td { vertical-align: top; padding: 3pt 4pt; }
-        .table { width: 100%; margin-top: 6pt; }
-        .table th, .table td { border: 0.5pt solid #cbd5e1; padding: 5pt; text-align: left; vertical-align: top; }
-        .table th { background: #0f172a; color: #ffffff; font-size: 8.5pt; }
-        .risk { padding: 3pt 7pt; color: #ffffff; font-weight: bold; }
-        .risk-PUEDE_RODAR { background: #16a34a; }
-        .risk-PRECAUCION { background: #d97706; }
-        .risk-NO_MOVER_GRUA { background: #dc2626; }
-        .footer { margin-top: 18pt; border-top: 0.5pt solid #cbd5e1; padding-top: 6pt; text-align: center; font-size: 8pt; color: #64748b; }
+        @page {
+            size: A4;
+            margin: 16mm 15mm 18mm 15mm;
+            @frame footer_frame {
+                -pdf-frame-content: footer_content;
+                left: 15mm;
+                right: 15mm;
+                bottom: 8mm;
+                height: 10mm;
+            }
+        }
+        body {
+            font-family: Helvetica, Arial, sans-serif;
+            font-size: 9.5pt;
+            line-height: 1.45;
+            color: #1e293b;
+        }
+        .header-banner {
+            background-color: #0f172a;
+            color: #f8fafc;
+            padding: 14pt 16pt;
+            border-bottom: 3pt solid #f59e0b;
+            margin-bottom: 12pt;
+        }
+        .brand-eyebrow {
+            font-size: 7.5pt;
+            text-transform: uppercase;
+            letter-spacing: 1.4pt;
+            color: #fbbf24;
+            font-weight: bold;
+            margin: 0 0 3pt 0;
+        }
+        .header-title {
+            font-size: 17pt;
+            font-weight: bold;
+            color: #ffffff;
+            margin: 0 0 4pt 0;
+            letter-spacing: 0.2pt;
+        }
+        .header-meta {
+            font-size: 9pt;
+            color: #cbd5e1;
+            margin: 0;
+        }
+        .code-highlight {
+            color: #fbbf24;
+            font-weight: bold;
+            font-family: Courier, monospace;
+        }
+        h2 {
+            font-size: 11pt;
+            font-weight: bold;
+            color: #0f172a;
+            text-transform: uppercase;
+            letter-spacing: 0.6pt;
+            margin: 14pt 0 6pt 0;
+            padding: 3pt 0 3pt 8pt;
+            border-left: 3pt solid #f59e0b;
+            border-bottom: 0.75pt solid #cbd5e1;
+        }
+        h3 {
+            font-size: 9.5pt;
+            font-weight: bold;
+            color: #334155;
+            margin: 10pt 0 4pt 0;
+        }
+        p {
+            margin: 2.5pt 0;
+        }
+        .muted {
+            color: #64748b;
+            font-size: 8.5pt;
+        }
+        .cards-table {
+            width: 100%;
+            margin-bottom: 8pt;
+        }
+        .card-cell {
+            width: 50%;
+            vertical-align: top;
+            background-color: #f8fafc;
+            border: 0.75pt solid #e2e8f0;
+            padding: 8pt 10pt;
+        }
+        .card-label {
+            font-size: 7.5pt;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 0.9pt;
+            color: #64748b;
+            margin: 0 0 4pt 0;
+            border-bottom: 0.5pt solid #e2e8f0;
+            padding-bottom: 3pt;
+        }
+        .card-primary {
+            font-size: 10.5pt;
+            font-weight: bold;
+            color: #0f172a;
+            margin: 0 0 2pt 0;
+        }
+        .summary-table {
+            width: 100%;
+            background-color: #f8fafc;
+            border: 0.75pt solid #e2e8f0;
+            margin-top: 4pt;
+        }
+        .summary-table td {
+            padding: 5pt 8pt;
+            border: 0.5pt solid #e2e8f0;
+            vertical-align: top;
+            font-size: 9pt;
+        }
+        .summary-key {
+            font-size: 7.5pt;
+            text-transform: uppercase;
+            letter-spacing: 0.5pt;
+            color: #64748b;
+            font-weight: bold;
+        }
+        .table {
+            width: 100%;
+            margin-top: 5pt;
+        }
+        .table th, .table td {
+            border: 0.5pt solid #cbd5e1;
+            padding: 5pt 6pt;
+            text-align: left;
+            vertical-align: top;
+            font-size: 8.8pt;
+        }
+        .table th {
+            background-color: #0f172a;
+            color: #f8fafc;
+            font-size: 7.8pt;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 0.5pt;
+        }
+        .table tbody tr:nth-child(even) td {
+            background-color: #f8fafc;
+        }
+        .num {
+            text-align: right;
+            font-family: Courier, monospace;
+        }
+        .mono {
+            font-family: Courier, monospace;
+            font-weight: bold;
+            color: #0f172a;
+        }
+        .badge {
+            padding: 2pt 6pt;
+            font-size: 8pt;
+            font-weight: bold;
+            color: #ffffff;
+            text-transform: uppercase;
+            letter-spacing: 0.4pt;
+        }
+        .risk-PUEDE_RODAR, .badge-ok { background-color: #16a34a; }
+        .risk-PRECAUCION, .badge-warn { background-color: #d97706; }
+        .risk-NO_MOVER_GRUA { background-color: #dc2626; }
+        .totals-box {
+            width: 100%;
+            margin-top: 8pt;
+            background-color: #fffbeb;
+            border: 0.75pt solid #fcd34d;
+        }
+        .totals-box td {
+            padding: 6pt 10pt;
+            font-size: 9.5pt;
+        }
+        .totals-label {
+            color: #78350f;
+            font-weight: bold;
+        }
+        .totals-value {
+            text-align: right;
+            font-family: Courier, monospace;
+            font-weight: bold;
+            color: #0f172a;
+            font-size: 10.5pt;
+        }
+        .footer {
+            border-top: 0.5pt solid #cbd5e1;
+            padding-top: 4pt;
+            text-align: center;
+            font-size: 7.5pt;
+            color: #64748b;
+        }
     </style>
 </head>
 <body>
-    <div class="header">
-        <h1>AutoDiag AI · Informe de Taller</h1>
-        <div class="order-code">Orden {{ orden.codigo_orden }} / Ticket {{ orden.ticket }}</div>
-        <p class="muted">Generado el {{ fecha_generacion|date:"d/m/Y H:i" }}</p>
+    <div class="header-banner">
+        <p class="brand-eyebrow">AutoDiag AI · Diagnóstico y Gestión de Taller</p>
+        <h1 class="header-title">Informe Técnico de Orden</h1>
+        <p class="header-meta">
+            Orden: <span class="code-highlight">{{ orden.codigo_orden }}</span>
+            &nbsp;&nbsp;|&nbsp;&nbsp;
+            Ticket: <span class="code-highlight">{{ orden.ticket }}</span>
+            &nbsp;&nbsp;|&nbsp;&nbsp;
+            Emitido: {{ fecha_generacion|date:"d/m/Y H:i" }}
+        </p>
     </div>
 
-    <table class="grid">
+    <table class="cards-table">
         <tr>
-            <td width="50%">
-                <h3>Cliente</h3>
-                <p><strong>{{ orden.cliente_efectivo }}</strong></p>
-                <p>{% if orden.cliente %}{{ orden.cliente.email }}{% else %}Cliente sin cuenta{% endif %}</p>
-                <p>Teléfono: {{ orden.telefono_cliente_walkin|default:"—" }}</p>
+            <td class="card-cell">
+                <p class="card-label">Datos del Cliente</p>
+                <p class="card-primary">{{ orden.cliente_efectivo }}</p>
+                <p class="muted">{% if orden.cliente and orden.cliente.email %}{{ orden.cliente.email }}{% else %}Cliente sin cuenta registrada{% endif %}</p>
+                <p><strong>Tel:</strong> {{ orden.telefono_cliente_walkin|default:"—" }}</p>
             </td>
-            <td width="50%">
-                <h3>Vehículo</h3>
-                <p><strong>{{ orden.vehiculo.placa }}</strong></p>
-                <p>{{ orden.vehiculo.marca }} {{ orden.vehiculo.modelo }} · {{ orden.vehiculo.anio }}</p>
-                <p>Motor: {{ orden.vehiculo.motor|default:"—" }} · Kilometraje: {{ orden.kilometraje_ingreso }} km</p>
+            <td class="card-cell">
+                <p class="card-label">Datos del Vehículo</p>
+                <p class="card-primary">{{ orden.vehiculo.marca }} {{ orden.vehiculo.modelo }} ({{ orden.vehiculo.anio }})</p>
+                <p><strong>Placa:</strong> <span class="mono">{{ orden.vehiculo.placa }}</span></p>
+                <p class="muted">Motor: {{ orden.vehiculo.motor|default:"—" }} &nbsp;·&nbsp; Ingreso: {{ orden.kilometraje_ingreso }} km</p>
             </td>
         </tr>
     </table>
 
     <h2>Orden de trabajo</h2>
-    <table class="grid">
+    <table class="summary-table">
         <tr>
-            <td><strong>Taller:</strong> {{ orden.taller.nombre }}</td>
-            <td><strong>Estado:</strong> {{ orden.get_estado_display }}</td>
-            <td><strong>Ingreso:</strong> {{ orden.creado_en|date:"d/m/Y H:i" }}</td>
+            <td width="34%">
+                <div class="summary-key">Taller</div>
+                <div>{{ orden.taller.nombre }}</div>
+            </td>
+            <td width="33%">
+                <div class="summary-key">Estado actual</div>
+                <div><strong>{{ orden.get_estado_display }}</strong></div>
+            </td>
+            <td width="33%">
+                <div class="summary-key">Fecha de ingreso</div>
+                <div>{{ orden.creado_en|date:"d/m/Y H:i" }}</div>
+            </td>
         </tr>
         <tr>
-            <td><strong>Mecánico:</strong> {% if orden.mecanico_asignado %}{{ orden.mecanico_asignado.get_full_name|default:orden.mecanico_asignado.get_username }}{% else %}Sin asignar{% endif %}</td>
-            <td colspan="2"><strong>Etiquetas:</strong> {% for etiqueta in orden.etiquetas.all %}{{ etiqueta.nombre }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}</td>
+            <td>
+                <div class="summary-key">Mecánico asignado</div>
+                <div>{% if orden.mecanico_asignado %}{{ orden.mecanico_asignado.get_full_name|default:orden.mecanico_asignado.get_username }}{% else %}Sin asignar{% endif %}</div>
+            </td>
+            <td colspan="2">
+                <div class="summary-key">Etiquetas</div>
+                <div>{% for etiqueta in orden.etiquetas.all %}{{ etiqueta.nombre }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}</div>
+            </td>
         </tr>
     </table>
 
     <h2>Pre-diagnóstico IA</h2>
     {% if analisis %}
-        <p>
-            <strong>Nivel de riesgo:</strong>
-            <span class="risk risk-{{ analisis.nivel_riesgo }}">{{ analisis.get_nivel_riesgo_display }}</span>
+        <p style="margin: 6pt 0;">
+            <strong>Nivel de riesgo:</strong>&nbsp;
+            <span class="badge risk-{{ analisis.nivel_riesgo }}">{{ analisis.get_nivel_riesgo_display }}</span>
         </p>
+
         <h3>Síntomas normalizados</h3>
         <table class="table">
-            <thead><tr><th>Código</th><th>Componente</th><th>Síntoma</th></tr></thead>
+            <thead>
+                <tr>
+                    <th width="16%">Código</th>
+                    <th width="26%">Componente</th>
+                    <th width="58%">Síntoma</th>
+                </tr>
+            </thead>
             <tbody>
                 {% for sintoma in analisis.sintomas_normalizados %}
                     <tr>
-                        <td>{{ sintoma.codigo }}</td>
+                        <td class="mono">{{ sintoma.codigo }}</td>
                         <td>{{ sintoma.componente }}</td>
                         <td>{{ sintoma.sintoma }}</td>
                     </tr>
                 {% empty %}
-                    <tr><td colspan="3">Sin síntomas normalizados.</td></tr>
+                    <tr><td colspan="3" class="muted">Sin síntomas normalizados.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
 
         <h3>Causas probables</h3>
         <table class="table">
-            <thead><tr><th>#</th><th>Causa</th><th>Probabilidad</th></tr></thead>
+            <thead>
+                <tr>
+                    <th width="8%">#</th>
+                    <th width="74%">Causa</th>
+                    <th width="18%" class="num">Probabilidad</th>
+                </tr>
+            </thead>
             <tbody>
                 {% for causa in analisis.causas_probables %}
                     <tr>
-                        <td>{{ causa.ranking }}</td>
+                        <td class="mono">{{ causa.ranking }}</td>
                         <td>{{ causa.causa }}</td>
-                        <td>{{ causa.probabilidad }}%</td>
+                        <td class="num"><strong>{{ causa.probabilidad }}%</strong></td>
                     </tr>
                 {% empty %}
-                    <tr><td colspan="3">Sin causas calculadas.</td></tr>
+                    <tr><td colspan="3" class="muted">Sin causas calculadas.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
 
         <h3>Pruebas de taller sugeridas</h3>
         <table class="table">
-            <thead><tr><th>Prueba</th><th>Procedimiento</th><th>Valor esperado</th></tr></thead>
+            <thead>
+                <tr>
+                    <th width="26%">Prueba</th>
+                    <th width="46%">Procedimiento</th>
+                    <th width="28%">Valor esperado</th>
+                </tr>
+            </thead>
             <tbody>
                 {% for prueba in analisis.pruebas_taller_sugeridas %}
                     <tr>
-                        <td>{{ prueba.prueba }}</td>
+                        <td><strong>{{ prueba.prueba }}</strong></td>
                         <td>{{ prueba.procedimiento }}</td>
                         <td>{{ prueba.valor_esperado }}</td>
                     </tr>
                 {% empty %}
-                    <tr><td colspan="3">Sin pruebas sugeridas.</td></tr>
+                    <tr><td colspan="3" class="muted">Sin pruebas sugeridas.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
     {% else %}
-        <p>No hay análisis IA registrado para esta orden.</p>
+        <p class="muted">No hay análisis IA registrado para esta orden.</p>
     {% endif %}
 
-    <h2>Evidencias</h2>
+    <h2>Evidencias registradas</h2>
     <table class="table">
-        <thead><tr><th>Tipo</th><th>Descripción</th><th>Archivo</th></tr></thead>
+        <thead>
+            <tr>
+                <th width="18%">Riesgo</th>
+                <th width="64%">Descripción</th>
+                <th width="18%">Adjuntos</th>
+            </tr>
+        </thead>
         <tbody>
             {% for evidencia in evidencias %}
                 <tr>
@@ -134,7 +350,7 @@
                     </td>
                 </tr>
             {% empty %}
-                <tr><td colspan="3">Sin evidencias registradas.</td></tr>
+                <tr><td colspan="3" class="muted">Sin evidencias registradas.</td></tr>
             {% endfor %}
         </tbody>
     </table>
@@ -142,49 +358,78 @@
     <h2>Presupuesto</h2>
     <table class="table">
         <thead>
-            <tr><th>Concepto</th><th>Tipo</th><th>Cantidad</th><th>Precio unitario</th><th>Subtotal</th><th>Aprobado</th></tr>
+            <tr>
+                <th width="34%">Concepto</th>
+                <th width="14%">Tipo</th>
+                <th width="10%" class="num">Cant.</th>
+                <th width="14%" class="num">Unitario</th>
+                <th width="14%" class="num">Subtotal</th>
+                <th width="14%">Estado</th>
+            </tr>
         </thead>
         <tbody>
             {% for item in items_presupuesto %}
                 <tr>
                     <td>{{ item.descripcion }}</td>
                     <td>{{ item.get_tipo_display }}</td>
-                    <td>{{ item.cantidad }}</td>
-                    <td>${{ item.precio_unitario }}</td>
-                    <td>${{ item.subtotal }}</td>
-                    <td>{% if item.aprobado_cliente %}Sí{% else %}No{% endif %}</td>
+                    <td class="num">{{ item.cantidad }}</td>
+                    <td class="num">${{ item.precio_unitario }}</td>
+                    <td class="num"><strong>${{ item.subtotal }}</strong></td>
+                    <td>
+                        {% if item.aprobado_cliente %}
+                            <span class="badge badge-ok">Aprobado</span>
+                        {% else %}
+                            <span class="badge badge-warn">Pendiente</span>
+                        {% endif %}
+                    </td>
                 </tr>
             {% empty %}
-                <tr><td colspan="6">Sin ítems de presupuesto.</td></tr>
+                <tr><td colspan="6" class="muted">Sin ítems de presupuesto.</td></tr>
             {% endfor %}
         </tbody>
     </table>
+
     <h3>Repuestos de inventario</h3>
     <table class="table">
         <thead>
-            <tr><th>Producto</th><th>SKU</th><th>Cantidad</th><th>Precio unitario</th><th>Subtotal</th><th>Estado</th></tr>
+            <tr>
+                <th width="34%">Producto</th>
+                <th width="14%">SKU</th>
+                <th width="10%" class="num">Cant.</th>
+                <th width="14%" class="num">Unitario</th>
+                <th width="14%" class="num">Subtotal</th>
+                <th width="14%">Estado</th>
+            </tr>
         </thead>
         <tbody>
             {% for item in items_tienda %}
                 <tr>
                     <td>{{ item.description_snapshot }}</td>
-                    <td>{{ item.sku_snapshot }}</td>
-                    <td>{{ item.quantity }}</td>
-                    <td>${{ item.unit_price }}</td>
-                    <td>${{ item.line_total }}</td>
+                    <td class="mono">{{ item.sku_snapshot }}</td>
+                    <td class="num">{{ item.quantity }}</td>
+                    <td class="num">${{ item.unit_price }}</td>
+                    <td class="num"><strong>${{ item.line_total }}</strong></td>
                     <td>{{ item.get_approval_status_display }}</td>
                 </tr>
             {% empty %}
-                <tr><td colspan="6">Sin repuestos de inventario.</td></tr>
+                <tr><td colspan="6" class="muted">Sin repuestos de inventario.</td></tr>
             {% endfor %}
         </tbody>
     </table>
-    <p><strong>Total estimado (incluye pendientes): ${{ total_presupuesto }}</strong></p>
-    <p><strong>Importe cobrable (solo partidas aprobadas): ${{ importe_cobrable }}</strong></p>
 
-    <div class="footer">
-        <p>AutoDiag AI · Documento generado automáticamente. Las probabilidades son orientativas y no sustituyen la inspección técnica.</p>
-        <p>Generado el {{ fecha_generacion|date:"d/m/Y H:i" }}</p>
+    <table class="totals-box">
+        <tr>
+            <td class="totals-label">Total estimado (incluye partidas pendientes)</td>
+            <td class="totals-value">${{ total_presupuesto }}</td>
+        </tr>
+        <tr>
+            <td class="totals-label" style="border-top: 0.5pt solid #fcd34d;">Importe cobrable (solo partidas aprobadas)</td>
+            <td class="totals-value" style="border-top: 0.5pt solid #fcd34d; color: #15803d;">${{ importe_cobrable }}</td>
+        </tr>
+    </table>
+
+    <div id="footer_content" class="footer">
+        AutoDiag AI · Documento generado automáticamente ({{ orden.codigo_orden }} / {{ orden.ticket }}). Las probabilidades son orientativas y no sustituyen la inspección técnica.
     </div>
 </body>
 </html>

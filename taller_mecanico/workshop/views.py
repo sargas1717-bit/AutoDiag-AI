@@ -44,7 +44,7 @@ from .forms import (
     VehiculoForm,
 )
 from .models import ESTADO_CHOICES, Etiqueta, HistorialCambioOrden, OrdenFalla, Vehiculo
-from .pdf import construir_pdf
+from .pdf import construir_pdf, nombre_archivo_pdf
 
 logger = logging.getLogger(__name__)
 
@@ -688,7 +688,7 @@ def descargar_pdf(request, orden_id):
     pdf = construir_pdf(orden)
     response = HttpResponse(pdf, content_type='application/pdf')
     response['Content-Disposition'] = (
-        f'attachment; filename="reporte-{orden.codigo_orden}.pdf"'
+        f'attachment; filename="{nombre_archivo_pdf(orden)}"'
     )
     return response
 
@@ -706,7 +706,7 @@ def descargar_pdf_publico(request, token):
     pdf = construir_pdf(orden)
     response = HttpResponse(pdf, content_type='application/pdf')
     response['Content-Disposition'] = (
-        f'attachment; filename="reporte-{orden.codigo_orden}.pdf"'
+        f'attachment; filename="{nombre_archivo_pdf(orden)}"'
     )
     return response
 

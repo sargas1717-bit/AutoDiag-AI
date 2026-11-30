@@ -6,6 +6,15 @@ from django.template.loader import render_to_string
 from django.utils import timezone
 
 
+def nombre_archivo_pdf(orden):
+    """Devuelve un nombre de archivo PDF legible que incluye orden y ticket."""
+    codigo = (orden.codigo_orden or f'orden-{orden.pk}').strip()
+    ticket = (orden.ticket or '').strip()
+    if ticket:
+        return f'reporte-{codigo}-{ticket}.pdf'
+    return f'reporte-{codigo}.pdf'
+
+
 def construir_pdf(orden):
     """Renderiza el informe HTML y devuelve los bytes del PDF."""
     from xhtml2pdf import pisa

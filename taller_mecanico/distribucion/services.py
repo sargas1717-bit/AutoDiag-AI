@@ -1,5 +1,6 @@
 """Entrega de reportes PDF por Telegram y correo electrónico."""
 
+import html
 import json
 import os
 import time
@@ -8,9 +9,9 @@ import uuid
 from urllib.parse import quote
 
 from django.conf import settings
-from django.core.mail import EmailMessage, get_connection
+from django.core.mail import EmailMultiAlternatives, get_connection
 
-from workshop.pdf import construir_pdf
+from workshop.pdf import construir_pdf, nombre_archivo_pdf
 
 from .models import (
     ConfiguracionDistribucion,
@@ -46,7 +47,7 @@ def _multipart(fields, files):
     return boundary, b'\r\n'.join(lineas)
 
 
-def enviar_telegram(pdf, nombre_archivo, chat_id, caption=''):
+def enviar_telegram(pdf, nombre_archivo, chat_id, caption='', parse_mode='HTML'):
     remitente = ConfiguracionRemitente.objects.first()
     token = (
         (remitente.telegram_bot_token if remitente and remitente.telegram_bot_token else '')
@@ -60,8 +61,12 @@ def enviar_telegram(pdf, nombre_archivo, chat_id, caption=''):
     if not chat_id:
         raise DistribucionError('No se indicó el chat de Telegram.')
 
+    fields = {'chat_id': chat_id, 'caption': caption}
+    if parse_mode:
+        fields['parse_mode'] = parse_mode
+
     boundary, body = _multipart(
-        {'chat_id': chat_id, 'caption': caption},
+        fields,
         {'document': (nombre_archivo, pdf, 'application/pdf')},
     )
     request = urllib.request.Request(
@@ -105,18 +110,28 @@ def get_configured_from_email(fallback=None):
     return fallback or getattr(settings, 'DEFAULT_FROM_EMAIL', 'autodiag@localhost')
 
 
-def enviar_email(pdf, nombre_archivo, destinatario, asunto, cuerpo, from_email=None):
+def enviar_email(
+    pdf,
+    nombre_archivo,
+    destinatario,
+    asunto,
+    cuerpo,
+    from_email=None,
+    html_cuerpo=None,
+):
     if not destinatario:
         raise DistribucionError('No se indicó el correo de destino.')
     connection = get_configured_email_connection()
     effective_from = get_configured_from_email(from_email)
-    mensaje = EmailMessage(
+    mensaje = EmailMultiAlternatives(
         asunto,
         cuerpo,
         from_email=effective_from,
         to=[destinatario],
         connection=connection,
     )
+    if html_cuerpo:
+        mensaje.attach_alternative(html_cuerpo, 'text/html')
     mensaje.attach(nombre_archivo, pdf, 'application/pdf')
     enviados = mensaje.send(fail_silently=False)
     if not enviados:
@@ -135,35 +150,146 @@ def obtener_telefono_whatsapp(orden, config=None):
     return ''
 
 
+def _mecanico_nombre(orden):
+    if orden.mecanico_asignado:
+        return (
+            orden.mecanico_asignado.get_full_name()
+            or orden.mecanico_asignado.get_username()
+        )
+    return 'Sin asignar'
+
+
+def _resumen_orden(orden):
+    presupuesto = orden.total_presupuesto
+    aprobados = orden.items_presupuesto.filter(aprobado_cliente=True).count()
+    pendientes = orden.items_presupuesto.filter(aprobado_cliente=False).count()
+    return {
+        'presupuesto': presupuesto,
+        'aprobados': aprobados,
+        'pendientes': pendientes,
+        'mecanico': _mecanico_nombre(orden),
+    }
+
+
+def _esc(valor, quote=True):
+    return html.escape(str(valor), quote=quote)
+
+
+def _construir_caption_telegram(orden, resumen, enlace_seguimiento=''):
+    lineas = [
+        '🔧 <b>AutoDiag AI · Reporte de Taller</b>',
+        '━━━━━━━━━━━━━━━━━━━━',
+        f'📋 <b>Orden:</b> <code>{_esc(orden.codigo_orden)}</code>',
+        f'🎫 <b>Ticket:</b> <code>{_esc(orden.ticket)}</code>',
+        f'🚗 <b>Vehículo:</b> {_esc(orden.vehiculo)} · Placa <code>{_esc(orden.vehiculo.placa)}</code>',
+        f'📌 <b>Estado:</b> {_esc(orden.get_estado_display())}',
+        f'👨‍🔧 <b>Mecánico:</b> {_esc(resumen["mecanico"])}',
+        f'💰 <b>Presupuesto:</b> <code>${_esc(resumen["presupuesto"])}</code> '
+        f'(Aprobados: {resumen["aprobados"]} · Pendientes: {resumen["pendientes"]})',
+    ]
+    if enlace_seguimiento:
+        lineas.append(f'🔗 <a href="{_esc(enlace_seguimiento)}">Ver seguimiento en línea</a>')
+    return '\n'.join(lineas)[:1024]
+
+
+def _construir_email_html(
+    orden,
+    resumen,
+    enlace_seguimiento='',
+    enlace_pdf='',
+    telefono_taller='',
+):
+    botones = []
+    if enlace_seguimiento:
+        botones.append(
+            f'<a href="{_esc(enlace_seguimiento)}" '
+            'style="display:inline-block;background:#f59e0b;color:#0f172a;text-decoration:none;'
+            'font-weight:700;font-size:14px;padding:10px 18px;border-radius:6px;margin-right:10px;">'
+            'Ver seguimiento en línea</a>'
+        )
+    if enlace_pdf:
+        botones.append(
+            f'<a href="{_esc(enlace_pdf)}" '
+            'style="display:inline-block;background:#0f172a;color:#ffffff;text-decoration:none;'
+            'font-weight:700;font-size:14px;padding:10px 18px;border-radius:6px;">'
+            'Descargar reporte PDF</a>'
+        )
+    botones_html = (
+        f'<div style="margin-top:20px;">{"".join(botones)}</div>'
+        if botones
+        else ''
+    )
+    filas = [
+        ('Orden', f'<code>{_esc(orden.codigo_orden)}</code>'),
+        ('Ticket / Seguimiento', f'<code>{_esc(orden.ticket)}</code>'),
+        ('Cliente', _esc(orden.cliente_efectivo)),
+        ('Vehículo', _esc(orden.vehiculo)),
+        ('Placa', f'<code>{_esc(orden.vehiculo.placa)}</code>'),
+        ('Estado', f'<strong>{_esc(orden.get_estado_display())}</strong>'),
+        ('Mecánico', _esc(resumen['mecanico'])),
+        ('Presupuesto total', f'<strong>${_esc(resumen["presupuesto"])}</strong>'),
+        ('Ítems aprobados / pendientes', f'{resumen["aprobados"]} aprobados · {resumen["pendientes"]} pendientes'),
+        ('Contacto del taller', _esc(telefono_taller or 'No disponible')),
+    ]
+    filas_html = ''.join(
+        '<tr>'
+        f'<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;color:#64748b;font-size:12px;text-transform:uppercase;letter-spacing:0.04em;width:38%;">{label}</td>'
+        f'<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;color:#0f172a;font-size:14px;">{valor}</td>'
+        '</tr>'
+        for label, valor in filas
+    )
+    return (
+        '<!DOCTYPE html><html lang="es"><body style="margin:0;padding:24px;background:#f1f5f9;'
+        'font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;color:#1e293b;">'
+        '<div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:10px;overflow:hidden;'
+        'border:1px solid #e2e8f0;">'
+        '<div style="background:#0f172a;padding:20px 24px;border-bottom:4px solid #f59e0b;">'
+        '<div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#fbbf24;font-weight:700;">'
+        'AutoDiag AI · Taller Mecánico</div>'
+        '<h1 style="margin:6px 0 0;font-size:20px;line-height:1.3;color:#ffffff;">'
+        f'Reporte de Orden {_esc(orden.codigo_orden)}</h1>'
+        f'<div style="margin-top:4px;font-size:13px;color:#cbd5e1;">Ticket: {_esc(orden.ticket)}</div>'
+        '</div>'
+        '<div style="padding:22px 24px;">'
+        '<p style="margin:0 0 16px;font-size:14px;line-height:1.55;color:#334155;">'
+        'Adjunto encontrarás el informe técnico en PDF con el detalle del diagnóstico, evidencias y presupuesto.'
+        '</p>'
+        f'<table style="width:100%;border-collapse:collapse;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;">{filas_html}</table>'
+        f'{botones_html}'
+        '</div>'
+        '<div style="padding:14px 24px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b;">'
+        'AutoDiag AI · Mensaje automático del sistema de taller.'
+        '</div></div></body></html>'
+    )
+
+
 def construir_mensaje_whatsapp(
     orden,
     enlace_seguimiento='',
     enlace_pdf='',
     telefono_taller='',
 ):
-    presupuesto = orden.total_presupuesto
-    aprobados = orden.items_presupuesto.filter(aprobado_cliente=True).count()
-    pendientes = orden.items_presupuesto.count() - aprobados
+    resumen = _resumen_orden(orden)
     partes = [
-        'Hola, te compartimos el estado de tu orden.',
-        '',
-        f'Orden: {orden.codigo_orden}',
-        f'Ticket / seguimiento: {orden.ticket}',
-        f'Vehículo: {orden.vehiculo}',
-        f'Placa: {orden.vehiculo.placa}',
-        f'Estado: {orden.get_estado_display()}',
-        f'Mecánico: {orden.mecanico_asignado.get_full_name() if orden.mecanico_asignado and orden.mecanico_asignado.get_full_name() else (orden.mecanico_asignado.get_username() if orden.mecanico_asignado else "Sin asignar")}',
-        f'Presupuesto total: ${presupuesto}',
-        f'Ítems aprobados: {aprobados}',
-        f'Ítems pendientes: {pendientes}',
+        '🔧 *AutoDiag AI · Estado de tu Orden*',
+        '━━━━━━━━━━━━━━━━━━━━',
+        f'📋 *Orden:* `{orden.codigo_orden}`',
+        f'🎫 *Ticket / seguimiento:* `{orden.ticket}`',
+        f'🚗 *Vehículo:* {orden.vehiculo}',
+        f'🪪 *Placa:* `{orden.vehiculo.placa}`',
+        f'📌 *Estado:* {orden.get_estado_display()}',
+        f'👨‍🔧 *Mecánico:* {resumen["mecanico"]}',
+        f'💰 *Presupuesto total:* `${resumen["presupuesto"]}`',
+        f'✅ *Ítems aprobados:* {resumen["aprobados"]}',
+        f'⏳ *Ítems pendientes:* {resumen["pendientes"]}',
     ]
     if enlace_seguimiento:
-        partes.extend(['', f'Seguimiento: {enlace_seguimiento}'])
+        partes.extend(['', f'🔗 *Seguimiento:* {enlace_seguimiento}'])
     if enlace_pdf:
-        partes.append(f'Reporte PDF: {enlace_pdf}')
+        partes.append(f'📄 *Reporte PDF:* {enlace_pdf}')
     if telefono_taller:
-        partes.append(f'Contacto del taller: {telefono_taller}')
-    partes.extend(['', 'AutoDiag AI · Taller mecánico'])
+        partes.append(f'📞 *Contacto del taller:* {telefono_taller}')
+    partes.extend(['', '_AutoDiag AI · Taller mecánico_'])
     return '\n'.join(partes)
 
 
@@ -231,26 +357,39 @@ def enviar_reporte(
         }
 
     pdf = construir_pdf(orden)
-    nombre = f'reporte-{orden.codigo_orden}.pdf'
-    asunto = f'Reporte {orden.codigo_orden} - {orden.vehiculo}'
+    nombre = nombre_archivo_pdf(orden)
+    asunto = f'Reporte {orden.codigo_orden} ({orden.ticket}) - {orden.vehiculo}'
     remitente = ConfiguracionRemitente.obtener()
+    resumen = _resumen_orden(orden)
     cuerpo = (
-        f'Reporte del taller - AutoDiag AI\n\n'
+        f'AutoDiag AI · Reporte del Taller\n'
+        f'================================\n\n'
         f'Orden: {orden.codigo_orden}\n'
         f'Ticket / seguimiento: {orden.ticket}\n'
         f'Cliente: {orden.cliente_efectivo}\n'
         f'Vehículo: {orden.vehiculo}\n'
         f'Placa: {orden.vehiculo.placa}\n'
         f'Estado: {orden.get_estado_display()}\n'
-        f'Mecánico: {orden.mecanico_asignado.get_full_name() if orden.mecanico_asignado and orden.mecanico_asignado.get_full_name() else (orden.mecanico_asignado.get_username() if orden.mecanico_asignado else "Sin asignar")}\n'
-        f'Presupuesto total: ${orden.total_presupuesto}\n'
-        f'Ítems aprobados: {orden.items_presupuesto.filter(aprobado_cliente=True).count()}\n'
-        f'Ítems pendientes: {orden.items_presupuesto.filter(aprobado_cliente=False).count()}\n'
+        f'Mecánico: {resumen["mecanico"]}\n'
+        f'Presupuesto total: ${resumen["presupuesto"]}\n'
+        f'Ítems aprobados: {resumen["aprobados"]}\n'
+        f'Ítems pendientes: {resumen["pendientes"]}\n\n'
         f'Enlace de seguimiento: {enlace_seguimiento or "No disponible"}\n'
         f'Descarga del reporte PDF: {enlace_pdf or "No disponible"}\n'
         f'Contacto del taller: {remitente.telefono_whatsapp or "No disponible"}\n'
     )
-    caption = f'{orden.codigo_orden} · {orden.vehiculo} · {orden.get_estado_display()}'
+    html_cuerpo = _construir_email_html(
+        orden,
+        resumen,
+        enlace_seguimiento=enlace_seguimiento,
+        enlace_pdf=enlace_pdf,
+        telefono_taller=remitente.telefono_whatsapp,
+    )
+    caption = _construir_caption_telegram(
+        orden,
+        resumen,
+        enlace_seguimiento=enlace_seguimiento,
+    )
 
     resultados = []
     if config.metodo in {'TELEGRAM', 'AMBOS'}:
@@ -274,6 +413,7 @@ def enviar_reporte(
                 asunto,
                 cuerpo,
                 remitente.email_remitente or settings.DEFAULT_FROM_EMAIL,
+                html_cuerpo=html_cuerpo,
             ),
             max_intentos,
         )
