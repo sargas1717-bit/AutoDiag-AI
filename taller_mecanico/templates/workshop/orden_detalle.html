@@ -25,7 +25,9 @@
     <aside class="panel order-sidebar" aria-label="Secciones de la orden">
         <button class="order-tab active" type="button" data-section="resumen">Resumen</button>
         <button class="order-tab" type="button" data-section="evidencias">Problema y evidencias</button>
-        <button class="order-tab" type="button" data-section="diagnostico">Diagnóstico IA</button>
+        {% if puede_ver_diagnostico %}
+            <button class="order-tab" type="button" data-section="diagnostico">Diagnóstico IA</button>
+        {% endif %}
         <button class="order-tab" type="button" data-section="chat">
             Chat del cliente
             {% if mensajes_no_leidos %}<span class="unread-badge">{{ mensajes_no_leidos }}</span>{% endif %}
@@ -447,6 +449,7 @@
             </div>
         </section>
 
+        {% if puede_ver_diagnostico %}
         <section class="order-section" data-order-section="diagnostico" id="diagnostico" hidden>
             <div class="panel">
                 <h2>Prediagnóstico IA</h2>
@@ -469,9 +472,12 @@
                 {% else %}
                     <p class="empty">Todavía no hay un análisis IA para esta orden.</p>
                 {% endif %}
-                <div class="button-row"><a class="btn primary" href="{% url 'analizar_sintoma' orden.pk %}">Analizar síntomas</a></div>
+                {% if puede_gestionar_diagnostico %}
+                    <div class="button-row"><a class="btn primary" href="{% url 'analizar_sintoma' orden.pk %}">Analizar síntomas</a></div>
+                {% endif %}
             </div>
         </section>
+        {% endif %}
 
         <section class="order-section" id="evidencias" data-order-section="evidencias" hidden>
             <div class="panel">

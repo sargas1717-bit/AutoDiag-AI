@@ -67,7 +67,9 @@
 
     <div class="button-row">
         <a class="btn primary" href="{% url 'orden_detalle' orden.pk %}">Volver a la orden</a>
-        <a class="btn secondary" href="{% url 'analizar_sintoma' orden.pk %}">Nuevo análisis</a>
+        {% if puede_gestionar_diagnostico %}
+            <a class="btn secondary" href="{% url 'analizar_sintoma' orden.pk %}">Nuevo análisis</a>
+        {% endif %}
     </div>
 </div>
 {% endblock %}

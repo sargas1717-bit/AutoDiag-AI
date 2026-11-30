@@ -19,6 +19,8 @@ from accounts.permissions import (
     es_cliente,
     es_tecnico,
     puede_editar_estado,
+    puede_gestionar_diagnostico_ia,
+    puede_ver_diagnostico_ia,
     puede_ver_orden,
     rol_de,
 )
@@ -324,7 +326,13 @@ def orden_detalle(request, orden_id):
         'mensajes': orden.mensajes.select_related('autor').all(),
         'mensajes_no_leidos': mensajes_no_leidos,
         'usuario_id': request.user.id,
-        'ultimo_analisis': orden.analisis_ia.order_by('-creado_en', '-pk').first(),
+        'puede_ver_diagnostico': puede_ver_diagnostico_ia(request.user, orden),
+        'puede_gestionar_diagnostico': puede_gestionar_diagnostico_ia(request.user, orden),
+        'ultimo_analisis': (
+            orden.analisis_ia.order_by('-creado_en', '-pk').first()
+            if puede_ver_diagnostico_ia(request.user, orden)
+            else None
+        ),
         'proveedor_diagnostico': proveedor_diagnostico(),
         'config_distribucion': config_distribucion,
         'workflow': [
@@ -667,7 +675,11 @@ def generar_pdf(request, orden_id):
     return render(request, 'workshop/generar_pdf.html', {
         'title': f'Reporte {orden.codigo_orden}',
         'orden': orden,
-        'analisis': orden.analisis_ia.order_by('-creado_en', '-pk').first(),
+        'analisis': (
+            orden.analisis_ia.order_by('-creado_en', '-pk').first()
+            if puede_ver_diagnostico_ia(request.user, orden)
+            else None
+        ),
         'items_tienda': items_tienda,
         'total_presupuesto': orden.total_presupuesto,
         'importe_cobrable': orden.importe_cobrable,
@@ -685,7 +697,10 @@ def descargar_pdf(request, orden_id):
     if not puede_ver_orden(request.user, orden):
         raise PermissionDenied
 
-    pdf = construir_pdf(orden)
+    pdf = construir_pdf(
+        orden,
+        incluir_diagnostico=puede_ver_diagnostico_ia(request.user, orden),
+    )
     response = HttpResponse(pdf, content_type='application/pdf')
     response['Content-Disposition'] = (
         f'attachment; filename="{nombre_archivo_pdf(orden)}"'

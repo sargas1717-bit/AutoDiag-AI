@@ -5,7 +5,10 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
-from accounts.permissions import puede_ver_orden
+from accounts.permissions import (
+    puede_gestionar_diagnostico_ia,
+    puede_ver_diagnostico_ia,
+)
 from workshop.models import OrdenFalla
 
 from .models import AnalisisSintoma
@@ -21,7 +24,7 @@ def analizar_sintoma(request, orden_id):
         ),
         pk=orden_id,
     )
-    if not puede_ver_orden(request.user, orden):
+    if not puede_gestionar_diagnostico_ia(request.user, orden):
         raise PermissionDenied
 
     if request.method == 'POST':
@@ -51,13 +54,14 @@ def resultado_analisis(request, analisis_id):
         AnalisisSintoma.objects.select_related('orden', 'orden__vehiculo', 'orden__cliente'),
         pk=analisis_id,
     )
-    if not puede_ver_orden(request.user, analisis.orden):
+    if not puede_ver_diagnostico_ia(request.user, analisis.orden):
         raise PermissionDenied
 
     return render(request, 'diagnostico_ia/resultado_analisis.html', {
         'title': f'Resultado del análisis · {analisis.orden.codigo_orden}',
         'analisis': analisis,
         'orden': analisis.orden,
+        'puede_gestionar_diagnostico': puede_gestionar_diagnostico_ia(request.user, analisis.orden),
     })
 
 
@@ -65,7 +69,7 @@ def resultado_analisis(request, analisis_id):
 @require_POST
 def descartar_analisis(request, analisis_id):
     analisis = get_object_or_404(AnalisisSintoma.objects.select_related('orden'), pk=analisis_id)
-    if not puede_ver_orden(request.user, analisis.orden):
+    if not puede_gestionar_diagnostico_ia(request.user, analisis.orden):
         raise PermissionDenied
     orden_id = analisis.orden_id
     analisis.delete()

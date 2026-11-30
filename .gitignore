@@ -23,3 +23,6 @@ htmlcov/
 *.log
 .DS_Store
 Thumbs.db
+
+# Local SQLite database (avoid overwriting production DB on pull)
+taller_mecanico/db.sqlite3

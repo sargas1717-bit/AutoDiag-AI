@@ -180,20 +180,10 @@ class DiagnosticoViewsTests(BaseDiagnosticoTest):
         self.assertEqual(analisis_reciente.nivel_riesgo, 'NO_MOVER_GRUA')
 
         respuesta_detalle = self.client.get(detalle_url)
-        self.assertEqual(
-            respuesta_detalle.context['ultimo_analisis'].pk,
-            analisis_reciente.pk,
-        )
+        self.assertIsNone(respuesta_detalle.context['ultimo_analisis'])
         contenido = respuesta_detalle.content.decode()
         self.assertIn(narrativa, contenido)
-        self.assertLess(
-            contenido.index('data-section="resumen"'),
-            contenido.index('data-section="evidencias"'),
-        )
-        self.assertLess(
-            contenido.index('data-section="evidencias"'),
-            contenido.index('data-section="diagnostico"'),
-        )
+        self.assertNotIn('data-section="diagnostico"', contenido)
 
         tecnico = User.objects.create_user('tecnico_evidencia')
         tecnico.perfil.rol = PerfilUsuario.Rol.MECANICO
@@ -203,22 +193,58 @@ class DiagnosticoViewsTests(BaseDiagnosticoTest):
         self.client.force_login(tecnico)
         respuesta_tecnico = self.client.get(detalle_url)
         self.assertContains(respuesta_tecnico, narrativa)
+        self.assertEqual(
+            respuesta_tecnico.context['ultimo_analisis'].pk,
+            analisis_reciente.pk,
+        )
+        contenido_tecnico = respuesta_tecnico.content.decode()
+        self.assertLess(
+            contenido_tecnico.index('data-section="resumen"'),
+            contenido_tecnico.index('data-section="evidencias"'),
+        )
+        self.assertLess(
+            contenido_tecnico.index('data-section="evidencias"'),
+            contenido_tecnico.index('data-section="diagnostico"'),
+        )
 
-    def test_analizar_endpoint_crea_analisis(self):
+    def test_analizar_endpoint_solo_personal_taller(self):
         self.crear_evidencia('El vehículo pierde potencia y tiene testigo de motor.')
         self.client.force_login(self.cliente)
+        resp_cliente = self.client.post(reverse('analizar_sintoma', args=[self.orden.pk]))
+        self.assertEqual(resp_cliente.status_code, 403)
+        self.assertFalse(AnalisisSintoma.objects.filter(orden=self.orden).exists())
+
+        self.client.force_login(self.admin)
         response = self.client.post(reverse('analizar_sintoma', args=[self.orden.pk]))
         self.assertEqual(response.status_code, 302)
         self.assertTrue(AnalisisSintoma.objects.filter(orden=self.orden).exists())
 
-    def test_resultado_visible_para_dueno(self):
+    def test_resultado_visible_para_dueno_solo_tras_reporte_o_cobro(self):
+        from distribucion.models import EnvioReportes
+
         self.crear_evidencia('Ruido en la suspensión trasera.')
-        self.client.force_login(self.cliente)
+        self.client.force_login(self.admin)
         self.client.post(reverse('analizar_sintoma', args=[self.orden.pk]))
         analisis = AnalisisSintoma.objects.get(orden=self.orden)
+
+        # Antes de enviar reporte o emitir cobro, el cliente no ve el diagnóstico IA
+        self.client.force_login(self.cliente)
+        self.assertEqual(
+            self.client.get(reverse('resultado_analisis', args=[analisis.pk])).status_code,
+            403,
+        )
+        detalle_antes = self.client.get(reverse('orden_detalle', args=[self.orden.pk]))
+        self.assertNotContains(detalle_antes, 'data-section="diagnostico"')
+
+        # Tras enviar un reporte, el cliente ya puede consultarlo (solo lectura)
+        EnvioReportes.objects.create(orden=self.orden, metodo='EMAIL', estado='ENVIADO')
         response = self.client.get(reverse('resultado_analisis', args=[analisis.pk]))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, self.orden.codigo_orden)
+        self.assertNotContains(response, 'Nuevo análisis')
+        detalle_despues = self.client.get(reverse('orden_detalle', args=[self.orden.pk]))
+        self.assertContains(detalle_despues, 'data-section="diagnostico"')
+        self.assertNotContains(detalle_despues, 'Analizar síntomas')
 
     def test_otro_cliente_no_ve_analisis(self):
         otro = User.objects.create(username='otro', email='otro@example.com')

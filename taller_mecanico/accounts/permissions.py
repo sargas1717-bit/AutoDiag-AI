@@ -70,3 +70,27 @@ def puede_editar_estado(user, orden):
     if es_admin_operativo(user):
         return True
     return es_tecnico(user) and orden.mecanico_asignado_id == user.id
+
+
+def puede_gestionar_diagnostico_ia(user, orden):
+    """Solo personal del taller (admins, asesor, mecánico asignado) puede analizar o borrar IA."""
+    return puede_ver_orden(user, orden) and not es_cliente(user)
+
+
+def diagnostico_ia_liberado_para_cliente(orden):
+    """El cliente solo ve el diagnóstico IA cuando se envió un reporte o se emitió cobro/factura."""
+    from store.models import Factura
+
+    return (
+        orden.logs_envios.filter(estado='ENVIADO').exists()
+        or Factura.objects.filter(repair_order=orden).exists()
+    )
+
+
+def puede_ver_diagnostico_ia(user, orden):
+    """El personal ve siempre el diagnóstico IA; el cliente solo tras reporte enviado o cobro."""
+    if not puede_ver_orden(user, orden):
+        return False
+    if not es_cliente(user):
+        return True
+    return diagnostico_ia_liberado_para_cliente(orden)

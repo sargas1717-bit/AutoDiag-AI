@@ -15,11 +15,15 @@ def nombre_archivo_pdf(orden):
     return f'reporte-{codigo}.pdf'
 
 
-def construir_pdf(orden):
+def construir_pdf(orden, incluir_diagnostico=True):
     """Renderiza el informe HTML y devuelve los bytes del PDF."""
     from xhtml2pdf import pisa
 
-    analisis = orden.analisis_ia.order_by('-creado_en', '-pk').first()
+    analisis = (
+        orden.analisis_ia.order_by('-creado_en', '-pk').first()
+        if incluir_diagnostico
+        else None
+    )
     items_tienda = [
         item
         for store_order in orden.store_orders.prefetch_related('items').all()
