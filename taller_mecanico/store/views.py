@@ -20,8 +20,12 @@ from workshop.models import OrdenFalla, Taller
 
 from .bcv import sync_bcv_rate
 from .billing import (
+    _parse_optional_decimal,
+    parse_payment_date,
     parse_payments_from_post,
     settle_repair_order,
+    validate_receipt_file,
+    validate_unique_payment_reference,
     verify_pago,
 )
 from .models import (
@@ -589,6 +593,9 @@ def client_cart(request):
         'totals': totals,
         'payment_methods': PaymentMethod.choices,
         'payment_accounts': payment_accounts,
+        'venezuela_banks': VENEZUELA_BANKS,
+        'today_iso': timezone.localdate().isoformat(),
+        'current_rate': ExchangeRate.current(),
     })
 
 
@@ -694,6 +701,12 @@ def submit_cart(request):
     reported_method = request.POST.get('payment_method', '').strip()
     reported_reference = request.POST.get('payment_reference', '').strip()
     reported_note = request.POST.get('payment_note', '').strip()
+    reported_currency = (request.POST.get('payment_currency', 'USD') or 'USD').strip().upper()
+    raw_amount = request.POST.get('payment_amount', '').strip()
+    raw_payment_date = request.POST.get('payment_date', '').strip()
+    reported_issuing_bank = request.POST.get('issuing_bank', '').strip()
+    reported_sender_contact = request.POST.get('sender_contact', '').strip()
+    reported_sender_name = request.POST.get('sender_name', '').strip()
     account_id = request.POST.get('company_account', '').strip()
     receipt_image = request.FILES.get('receipt_image')
     if reported_method and reported_method not in set(PaymentMethod.values):
@@ -706,6 +719,10 @@ def submit_cart(request):
     )
 
     try:
+        validate_receipt_file(receipt_image)
+        reported_reference = validate_unique_payment_reference(reported_reference)
+        reported_payment_date = parse_payment_date(raw_payment_date)
+        reported_amount = _parse_optional_decimal(raw_amount, label='monto de pago')
         order = create_client_order(
             user=request.user,
             workshop=workshop,
@@ -715,6 +732,12 @@ def submit_cart(request):
             reported_payment_note=reported_note,
             reported_company_account=reported_account,
             reported_receipt_image=receipt_image,
+            reported_currency=reported_currency if reported_currency in {'USD', 'BS'} else 'USD',
+            reported_amount=reported_amount,
+            reported_payment_date=reported_payment_date,
+            reported_issuing_bank=reported_issuing_bank,
+            reported_sender_contact=reported_sender_contact,
+            reported_sender_name=reported_sender_name,
         )
     except ValidationError as exc:
         for error in exc.messages:

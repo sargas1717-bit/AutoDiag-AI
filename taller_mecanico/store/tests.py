@@ -2189,3 +2189,99 @@ class StoreBillingPaymentsAndInvoicesTests(TestCase):
                 {'action': 'sync_bcv'},
             )
             self.assertEqual(btn_resp.status_code, 302)
+
+    def test_client_report_validations_and_pos_physical_audit_fields(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from .models import Order, Pago, PaymentMethod
+
+        # POS checkout con Efectivo USD + seriales + vuelto + revisión UV
+        self.client.force_login(self.advisor)
+        self.client.post(
+            reverse('store:pos_add_item', args=[self.product.pk]),
+            {'workshop': self.workshop.pk, 'quantity': '1'},
+        )
+        pos_resp = self.client.post(
+            reverse('store:pos_checkout'),
+            {
+                'workshop': self.workshop.pk,
+                'payment_method': PaymentMethod.EFECTIVO_USD,
+                'payment_currency': 'USD',
+                'payment_amount': '58.00',
+                'bill_serials': 'KB73920184C',
+                'tendered_amount': '100.00',
+                'bills_verified': 'on',
+            },
+        )
+        self.assertEqual(pos_resp.status_code, 302)
+        pago_pos = Pago.objects.order_by('-pk').first()
+        self.assertIsNotNone(pago_pos)
+        self.assertEqual(pago_pos.bill_serials, 'KB73920184C')
+        self.assertEqual(pago_pos.tendered_amount, Decimal('100.00'))
+        self.assertEqual(pago_pos.change_amount, Decimal('42.00'))
+        self.assertTrue(pago_pos.bills_verified)
+
+        detail_resp = self.client.get(reverse('store:factura_detail', args=[pago_pos.factura_id]))
+        self.assertContains(detail_resp, 'KB73920184C')
+        self.assertContains(detail_resp, 'Billetes revisados')
+
+        # Reporte de cliente rechaza fecha futura y referencia corta/duplicada
+        self.client.force_login(self.client_user)
+        self.client.post(
+            reverse('store:add_to_cart', args=[self.product.pk]),
+            {'workshop': self.workshop.pk, 'quantity': '1'},
+        )
+        future_date = (timezone.localdate() + timedelta(days=2)).isoformat()
+        bad_date = self.client.post(
+            reverse('store:submit_cart'),
+            {
+                'payment_method': PaymentMethod.PAGO_MOVIL,
+                'payment_date': future_date,
+                'payment_reference': '12345678',
+            },
+        )
+        self.assertEqual(bad_date.status_code, 302)
+        self.assertFalse(Order.objects.filter(reported_payment_reference='12345678').exists())
+
+        bad_ref = self.client.post(
+            reverse('store:submit_cart'),
+            {
+                'payment_method': PaymentMethod.PAGO_MOVIL,
+                'payment_reference': '123',
+            },
+        )
+        self.assertEqual(bad_ref.status_code, 302)
+        self.assertFalse(Order.objects.filter(reported_payment_reference='123').exists())
+
+        ok_client = self.client.post(
+            reverse('store:submit_cart'),
+            {
+                'payment_method': PaymentMethod.PAGO_MOVIL,
+                'payment_currency': 'BS',
+                'payment_amount': '514.32',
+                'payment_date': timezone.localdate().isoformat(),
+                'issuing_bank': '0134 - Banesco',
+                'sender_contact': '0414-5551234',
+                'sender_name': 'Maria Perez',
+                'payment_reference': '84920174',
+            },
+        )
+        self.assertEqual(ok_client.status_code, 302)
+        ord_client = Order.objects.get(reported_payment_reference='84920174')
+        self.assertEqual(ord_client.reported_issuing_bank, '0134 - Banesco')
+        self.assertEqual(ord_client.reported_sender_name, 'Maria Perez')
+
+        # Referencia duplicada rechazada
+        self.client.post(
+            reverse('store:add_to_cart', args=[self.product.pk]),
+            {'workshop': self.workshop.pk, 'quantity': '1'},
+        )
+        dup_ref = self.client.post(
+            reverse('store:submit_cart'),
+            {
+                'payment_method': PaymentMethod.PAGO_MOVIL,
+                'payment_reference': '84920174',
+            },
+        )
+        self.assertEqual(dup_ref.status_code, 302)
+        self.assertEqual(Order.objects.filter(reported_payment_reference='84920174').count(), 1)

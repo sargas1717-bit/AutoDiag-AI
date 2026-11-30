@@ -397,6 +397,12 @@ def create_client_order(
     reported_payment_note='',
     reported_company_account=None,
     reported_receipt_image=None,
+    reported_currency='USD',
+    reported_amount=None,
+    reported_payment_date=None,
+    reported_issuing_bank='',
+    reported_sender_contact='',
+    reported_sender_name='',
 ):
     if not user or not user.is_authenticated or rol_de(user) != PerfilUsuario.Rol.CLIENTE:
         raise PermissionDenied
@@ -417,6 +423,12 @@ def create_client_order(
         reported_payment_reference=reported_payment_reference[:80],
         reported_payment_note=reported_payment_note[:200],
         reported_company_account=reported_company_account,
+        reported_currency=(reported_currency or 'USD')[:5],
+        reported_amount=reported_amount,
+        reported_payment_date=reported_payment_date,
+        reported_issuing_bank=reported_issuing_bank[:80],
+        reported_sender_contact=reported_sender_contact[:120],
+        reported_sender_name=reported_sender_name[:120],
         reported_receipt_image=reported_receipt_image or '',
     )
 

@@ -59,6 +59,12 @@
                 <a class="btn secondary" href="{% url 'store:catalog' %}?workshop={{ selected_workshop.pk }}">Seguir comprando</a>
                 <div class="card" style="margin-top: 16px;">
                     <h3>Datos de la empresa para pagar</h3>
+                    {% if current_rate %}
+                        <p class="help" style="margin: 0 0 10px; color: #fcd34d;">
+                            <strong>Tasa del día ({{ current_rate.source }}):</strong> Bs. {{ current_rate.rate_bs|floatformat:2 }} / USD
+                            · Actualizada: {{ current_rate.updated_at|date:"d/m/Y H:i" }}
+                        </p>
+                    {% endif %}
                     {% if payment_accounts %}
                         <ul id="cart-payment-accounts">
                             {% for acc in payment_accounts %}
@@ -80,18 +86,35 @@
             <div class="cart-total" style="flex: 1 1 320px;">
                 <span>Subtotal: ${{ subtotal|floatformat:2 }} · IVA ({{ iva_percentage|floatformat:2 }}%): ${{ totals.tax_amount|floatformat:2 }}</span>
                 <strong>{{ totals.total|usd_bs:exchange_rate }}</strong>
-                <form method="post" action="{% url 'store:submit_cart' %}" enctype="multipart/form-data" style="width: 100%; max-width: 360px;">
+                <form method="post" action="{% url 'store:submit_cart' %}" enctype="multipart/form-data" style="width: 100%; max-width: 400px;" id="client-report-form">
                     {% csrf_token %}
                     <label class="field">
-                        <span>Forma de pago</span>
+                        <span>Método de pago</span>
                         <select name="payment_method" id="cart-payment-method">
                             {% for method_val, method_label in payment_methods %}
                                 <option value="{{ method_val }}">{{ method_label }}</option>
                             {% endfor %}
                         </select>
                     </label>
-                    {% if payment_accounts %}
+                    <div style="display: grid; grid-template-columns: 110px 1fr; gap: 8px;">
                         <label class="field">
+                            <span>Moneda</span>
+                            <select name="payment_currency" id="cart-payment-currency">
+                                <option value="USD">USD ($)</option>
+                                <option value="BS">Bs.</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Monto pagado</span>
+                            <input type="number" name="payment_amount" id="cart-payment-amount" step="0.01" min="0.01" value="{{ totals.total|floatformat:2 }}" data-usd="{{ totals.total|floatformat:2 }}" data-rate="{% if current_rate %}{{ current_rate.rate_bs }}{% else %}0{% endif %}">
+                        </label>
+                    </div>
+                    <label class="field">
+                        <span>Fecha del pago</span>
+                        <input type="date" name="payment_date" value="{{ today_iso }}" max="{{ today_iso }}">
+                    </label>
+                    {% if payment_accounts %}
+                        <label class="field" id="cart-account-field">
                             <span>Cuenta receptora (opcional)</span>
                             <select name="company_account" id="cart-company-account">
                                 <option value="">-- Seleccionar cuenta --</option>
@@ -101,19 +124,36 @@
                             </select>
                         </label>
                     {% endif %}
-                    <label class="field">
-                        <span>Número de referencia (si aplica)</span>
-                        <input type="text" name="payment_reference" placeholder="Ej. #123456">
+                    <label class="field" id="cart-bank-field">
+                        <span>Banco emisor</span>
+                        <select name="issuing_bank">
+                            <option value="">-- Seleccionar banco --</option>
+                            {% for bank in venezuela_banks %}
+                                <option value="{{ bank }}">{{ bank }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <label class="field" id="cart-sender-contact-field">
+                        <span id="cart-sender-contact-label">Teléfono o Correo origen</span>
+                        <input type="text" name="sender_contact" placeholder="Ej. 0414-0000000 o correo@ejemplo.com">
+                    </label>
+                    <label class="field" id="cart-sender-name-field">
+                        <span>Titular de la cuenta emisora</span>
+                        <input type="text" name="sender_name" placeholder="Nombre de quien envía el pago">
+                    </label>
+                    <label class="field" id="cart-reference-field">
+                        <span>Número de referencia (6 a 12 dígitos)</span>
+                        <input type="text" name="payment_reference" minlength="6" maxlength="12" pattern="[0-9]{6,12}" title="Ingresa los últimos 6 a 12 dígitos de la referencia" placeholder="Ej. 84920174">
                     </label>
                     <label class="field">
-                        <span>Comprobante / Capture (opcional)</span>
-                        <input type="file" name="receipt_image" accept="image/*">
+                        <span>Comprobante / Capture (.jpg, .png, .pdf)</span>
+                        <input type="file" name="receipt_image" accept=".jpg,.jpeg,.png,.webp,.pdf,image/*">
                     </label>
                     <label class="field">
-                        <span>Nota de pago (opcional)</span>
-                        <input type="text" name="payment_note" placeholder="Banco emisor o comentario">
+                        <span>Nota adicional (opcional)</span>
+                        <input type="text" name="payment_note" placeholder="Comentario para conciliación">
                     </label>
-                    <button class="btn primary" type="submit">Enviar compra y referencia</button>
+                    <button class="btn primary" type="submit">Reportar pago y enviar solicitud</button>
                 </form>
             </div>
         </div>
@@ -153,21 +193,91 @@
         const select = document.getElementById('cart-payment-method');
         const list = document.getElementById('cart-payment-accounts');
         const emptyMsg = document.getElementById('cart-no-account-msg');
-        if (!select || !list) return;
+        const bankField = document.getElementById('cart-bank-field');
+        const accountField = document.getElementById('cart-account-field');
+        const accountSelect = document.getElementById('cart-company-account');
+        const contactField = document.getElementById('cart-sender-contact-field');
+        const contactLabel = document.getElementById('cart-sender-contact-label');
+        const senderNameField = document.getElementById('cart-sender-name-field');
+        const refField = document.getElementById('cart-reference-field');
+        const refInput = refField ? refField.querySelector('input') : null;
+        const currencySelect = document.getElementById('cart-payment-currency');
+        const amountInput = document.getElementById('cart-payment-amount');
 
-        function filterAccounts() {
+        function syncMethodUI() {
+            if (!select) return;
             const method = select.value;
-            let visible = 0;
-            list.querySelectorAll('li[data-pay-method]').forEach(function (li) {
-                const match = li.dataset.payMethod === method;
-                li.hidden = !match;
-                if (match) visible += 1;
-            });
-            if (emptyMsg) emptyMsg.hidden = visible > 0;
+            if (list) {
+                let visible = 0;
+                list.querySelectorAll('li[data-pay-method]').forEach(function (li) {
+                    const match = li.dataset.payMethod === method;
+                    li.hidden = !match;
+                    if (match) visible += 1;
+                });
+                if (emptyMsg) emptyMsg.hidden = visible > 0;
+            }
+            if (accountField && accountSelect) {
+                const matching = [];
+                accountSelect.querySelectorAll('option[data-pay-method]').forEach(function (opt) {
+                    const match = opt.dataset.payMethod === method;
+                    opt.hidden = !match;
+                    opt.disabled = !match;
+                    if (match) matching.push(opt);
+                });
+                if (matching.length === 0) {
+                    accountField.hidden = true;
+                    accountSelect.value = '';
+                } else if (matching.length === 1) {
+                    accountField.hidden = true;
+                    accountSelect.value = matching[0].value;
+                } else {
+                    accountField.hidden = false;
+                    if (!matching.some(function (o) { return o.value === accountSelect.value; })) {
+                        accountSelect.value = '';
+                    }
+                }
+            }
+            const isBankMethod = method === 'pago_movil' || method === 'transferencia';
+            const isCash = method === 'efectivo_usd' || method === 'efectivo_bs';
+            if (bankField) bankField.hidden = !isBankMethod;
+            if (contactField) contactField.hidden = isCash;
+            if (senderNameField) senderNameField.hidden = isCash;
+            if (refField) refField.hidden = isCash;
+            if (refInput) refInput.disabled = isCash;
+            if (contactLabel) {
+                if (method === 'zelle' || method === 'binance') {
+                    contactLabel.textContent = 'Correo / Pay ID origen';
+                } else {
+                    contactLabel.textContent = 'Teléfono origen';
+                }
+            }
+            if (currencySelect && (method === 'pago_movil' || method === 'efectivo_bs')) {
+                currencySelect.value = 'BS';
+                syncCurrencyAmount();
+            } else if (currencySelect && (method === 'zelle' || method === 'binance' || method === 'efectivo_usd')) {
+                currencySelect.value = 'USD';
+                syncCurrencyAmount();
+            }
         }
 
-        select.addEventListener('change', filterAccounts);
-        filterAccounts();
+        function syncCurrencyAmount() {
+            if (!currencySelect || !amountInput) return;
+            const usd = parseFloat((amountInput.dataset.usd || '0').replace(',', '.')) || 0;
+            const rate = parseFloat((amountInput.dataset.rate || '0').replace(',', '.')) || 0;
+            if (currencySelect.value === 'BS' && rate > 0) {
+                amountInput.value = (usd * rate).toFixed(2);
+            } else if (usd > 0) {
+                amountInput.value = usd.toFixed(2);
+            }
+        }
+
+        if (select) {
+            select.addEventListener('change', syncMethodUI);
+            syncMethodUI();
+        }
+        if (currencySelect) {
+            currencySelect.addEventListener('change', syncCurrencyAmount);
+        }
     })();
 </script>
 {% endblock %}

@@ -157,19 +157,84 @@
                     </label>
                     <label class="field">
                         <span>Forma de pago</span>
-                        <select name="payment_method">
+                        <select name="payment_method" id="pos-payment-method">
                             {% for method_val, method_label in payment_methods %}
                                 <option value="{{ method_val }}">{{ method_label }}</option>
                             {% endfor %}
                         </select>
                     </label>
+                    <div style="display: grid; grid-template-columns: 95px 1fr; gap: 8px;">
+                        <label class="field">
+                            <span>Moneda</span>
+                            <select name="payment_currency" id="pos-payment-currency">
+                                <option value="USD">USD ($)</option>
+                                <option value="BS">Bs.</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Monto</span>
+                            <input type="text" name="payment_amount" id="pos-payment-amount" value="{{ totals.total|floatformat:2 }}" data-usd="{{ totals.total|floatformat:2 }}" data-rate="{% if exchange_rate %}{{ exchange_rate.rate_bs }}{% else %}0{% endif %}" required>
+                        </label>
+                    </div>
+                    <div id="pos-cash-usd-fields" style="display: grid; gap: 8px;">
+                        <label class="field">
+                            <span>Seriales de billetes (USD $50/$100)</span>
+                            <input type="text" name="bill_serials" placeholder="Ej. KB73920184C">
+                        </label>
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                            <label class="field">
+                                <span>Entregado ($)</span>
+                                <input type="number" name="tendered_amount" id="pos-tendered-amount" step="0.01" min="0" placeholder="0.00">
+                            </label>
+                            <label class="field">
+                                <span>Vuelto ($)</span>
+                                <input type="number" name="change_amount" id="pos-change-amount" step="0.01" min="0" readonly placeholder="0.00">
+                            </label>
+                        </div>
+                        <label class="pos-tax-toggle">
+                            <input type="checkbox" name="bills_verified">
+                            Billetes revisados (lápiz/UV)
+                        </label>
+                    </div>
+                    <div id="pos-card-fields" hidden style="display: grid; gap: 8px;">
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                            <label class="field">
+                                <span>Tipo tarjeta</span>
+                                <select name="pos_card_type">
+                                    <option value="">-- Seleccionar --</option>
+                                    <option value="debito">Débito</option>
+                                    <option value="credito">Crédito</option>
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span>Últimos 4 dígitos</span>
+                                <input type="text" name="pos_card_last4" maxlength="4" pattern="[0-9]{4}" placeholder="4821">
+                            </label>
+                        </div>
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                            <label class="field">
+                                <span>Número de Lote</span>
+                                <input type="text" name="pos_lot_number" placeholder="0014">
+                            </label>
+                            <label class="field">
+                                <span>Aprobación / Ref.</span>
+                                <input type="text" name="pos_approval_code" placeholder="849201">
+                            </label>
+                        </div>
+                    </div>
+                    <div id="pos-digital-fields" hidden style="display: grid; gap: 8px;">
+                        <label class="field">
+                            <span>Titular que transfiere</span>
+                            <input type="text" name="sender_name" placeholder="Nombre del titular">
+                        </label>
+                        <label class="field">
+                            <span>Teléfono o Correo origen</span>
+                            <input type="text" name="sender_contact" placeholder="0414-0000000 o correo">
+                        </label>
+                    </div>
                     <label class="field">
-                        <span>Monto ($)</span>
-                        <input type="text" name="payment_amount" value="{{ totals.total|floatformat:2 }}" required>
-                    </label>
-                    <label class="field">
-                        <span>Referencia (opcional)</span>
-                        <input type="text" name="payment_reference" placeholder="Ej. #123456">
+                        <span>Referencia / Confirmación (si aplica)</span>
+                        <input type="text" name="payment_reference" placeholder="Ej. 849201">
                     </label>
                     <details>
                         <summary class="help" style="cursor: pointer;">+ Agregar segundo método (pago mixto)</summary>
@@ -343,4 +408,66 @@
         .pos-search { grid-template-columns: 1fr; }
     }
 </style>
+<script>
+    (function () {
+        const methodSelect = document.getElementById('pos-payment-method');
+        const currencySelect = document.getElementById('pos-payment-currency');
+        const amountInput = document.getElementById('pos-payment-amount');
+        const cashBox = document.getElementById('pos-cash-usd-fields');
+        const cardBox = document.getElementById('pos-card-fields');
+        const digitalBox = document.getElementById('pos-digital-fields');
+        const tenderedInput = document.getElementById('pos-tendered-amount');
+        const changeInput = document.getElementById('pos-change-amount');
+
+        function syncPosFields() {
+            if (!methodSelect) return;
+            const m = methodSelect.value;
+            if (cashBox) cashBox.hidden = m !== 'efectivo_usd';
+            if (cardBox) cardBox.hidden = m !== 'punto_venta';
+            if (digitalBox) digitalBox.hidden = !['pago_movil', 'transferencia', 'zelle', 'binance'].includes(m);
+
+            if (currencySelect && (m === 'efectivo_bs' || m === 'pago_movil' || m === 'punto_venta')) {
+                currencySelect.value = 'BS';
+                syncPosAmount();
+            } else if (currencySelect && (m === 'efectivo_usd' || m === 'zelle' || m === 'binance')) {
+                currencySelect.value = 'USD';
+                syncPosAmount();
+            }
+        }
+
+        function syncPosAmount() {
+            if (!currencySelect || !amountInput) return;
+            const usd = parseFloat((amountInput.dataset.usd || '0').replace(',', '.')) || 0;
+            const rate = parseFloat((amountInput.dataset.rate || '0').replace(',', '.')) || 0;
+            if (currencySelect.value === 'BS' && rate > 0) {
+                amountInput.value = (usd * rate).toFixed(2);
+            } else if (usd > 0) {
+                amountInput.value = usd.toFixed(2);
+            }
+            calcChange();
+        }
+
+        function calcChange() {
+            if (!tenderedInput || !changeInput || !amountInput) return;
+            const tendered = parseFloat((tenderedInput.value || '0').replace(',', '.'));
+            const usdDue = parseFloat((amountInput.dataset.usd || '0').replace(',', '.')) || 0;
+            if (isNaN(tendered) || tendered <= 0) {
+                changeInput.value = '';
+                return;
+            }
+            changeInput.value = Math.max(0, tendered - usdDue).toFixed(2);
+        }
+
+        if (methodSelect) {
+            methodSelect.addEventListener('change', syncPosFields);
+            syncPosFields();
+        }
+        if (currencySelect) {
+            currencySelect.addEventListener('change', syncPosAmount);
+        }
+        if (tenderedInput) {
+            tenderedInput.addEventListener('input', calcChange);
+        }
+    })();
+</script>
 {% endblock %}

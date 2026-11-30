@@ -21,20 +21,20 @@ class PaymentMethod(models.TextChoices):
 
 
 VENEZUELA_BANKS = [
-    'Banesco',
-    'Banco de Venezuela',
-    'Mercantil',
-    'BBVA Provincial',
-    'BNC (Banco Nacional de Crédito)',
-    'Bancamiga',
-    'Banco del Tesoro',
-    'Banco Bicentenario',
-    'Banco Exterior',
-    'Banplus',
-    'Banco Plaza',
-    'Fondo Común (BFC)',
-    'Banco Activo',
-    'Venezolano de Crédito',
+    '0134 - Banesco',
+    '0102 - Banco de Venezuela',
+    '0105 - Mercantil',
+    '0108 - BBVA Provincial',
+    '0191 - BNC (Banco Nacional de Crédito)',
+    '0172 - Bancamiga',
+    '0163 - Banco del Tesoro',
+    '0175 - Banco Bicentenario',
+    '0115 - Banco Exterior',
+    '0174 - Banplus',
+    '0138 - Banco Plaza',
+    '0151 - BFC Banco Fondo Común',
+    '0171 - Banco Activo',
+    '0104 - Venezolano de Crédito',
     'Otro',
 ]
 
@@ -266,7 +266,15 @@ class Order(models.Model):
         related_name='reported_orders',
         verbose_name='Cuenta receptora reportada',
     )
-    reported_receipt_image = models.ImageField(
+    reported_currency = models.CharField('Moneda reportada', max_length=5, default='USD', blank=True)
+    reported_amount = models.DecimalField(
+        'Monto reportado', max_digits=12, decimal_places=2, null=True, blank=True
+    )
+    reported_payment_date = models.DateField('Fecha de pago reportada', null=True, blank=True)
+    reported_issuing_bank = models.CharField('Banco emisor', max_length=80, blank=True)
+    reported_sender_contact = models.CharField('Teléfono / Correo origen', max_length=120, blank=True)
+    reported_sender_name = models.CharField('Titular que envía', max_length=120, blank=True)
+    reported_receipt_image = models.FileField(
         'Comprobante / Capture reportado',
         upload_to='store/receipts/',
         blank=True,
@@ -583,11 +591,31 @@ class Pago(models.Model):
         validators=[MinValueValidator(Decimal('0.01'))],
     )
     reference = models.CharField('Referencia', max_length=80, blank=True)
-    receipt_image = models.ImageField(
+    receipt_image = models.FileField(
         'Comprobante / Capture',
         upload_to='store/receipts/',
         blank=True,
     )
+    currency = models.CharField('Moneda', max_length=5, default='USD', blank=True)
+    original_amount = models.DecimalField(
+        'Monto en moneda original', max_digits=12, decimal_places=2, null=True, blank=True
+    )
+    payment_date = models.DateField('Fecha del pago', null=True, blank=True)
+    issuing_bank = models.CharField('Banco emisor', max_length=80, blank=True)
+    sender_contact = models.CharField('Teléfono / Correo origen', max_length=120, blank=True)
+    sender_name = models.CharField('Titular que transfiere', max_length=120, blank=True)
+    bill_serials = models.CharField('Seriales de billetes (USD)', max_length=255, blank=True)
+    tendered_amount = models.DecimalField(
+        'Monto entregado (USD)', max_digits=12, decimal_places=2, null=True, blank=True
+    )
+    change_amount = models.DecimalField(
+        'Vuelto entregado (USD)', max_digits=12, decimal_places=2, null=True, blank=True
+    )
+    bills_verified = models.BooleanField('Billetes revisados (lápiz/UV)', default=False)
+    pos_card_type = models.CharField('Tipo de tarjeta (POS)', max_length=20, blank=True)
+    pos_card_last4 = models.CharField('Últimos 4 dígitos', max_length=4, blank=True)
+    pos_lot_number = models.CharField('Número de lote', max_length=20, blank=True)
+    pos_approval_code = models.CharField('Código de aprobación', max_length=30, blank=True)
     verification_status = models.CharField(
         'Estado de verificación',
         max_length=16,
@@ -633,6 +661,37 @@ class Pago(models.Model):
     def __str__(self):
         ref = f' ({self.reference})' if self.reference else ''
         return f'{self.get_method_display()} ${self.amount:.2f}{ref}'
+
+    @property
+    def audit_summary_items(self):
+        items = []
+        if self.currency == 'BS' and self.original_amount:
+            items.append(('Monto Bs.', f'Bs. {self.original_amount:.2f}'))
+        if self.payment_date:
+            items.append(('Fecha pago', f'{self.payment_date:%d/%m/%Y}'))
+        if self.issuing_bank:
+            items.append(('Banco emisor', self.issuing_bank))
+        if self.sender_name:
+            items.append(('Titular', self.sender_name))
+        if self.sender_contact:
+            items.append(('Origen', self.sender_contact))
+        if self.bill_serials:
+            items.append(('Seriales USD', self.bill_serials))
+        if self.tendered_amount is not None:
+            items.append(('Entregado', f'${self.tendered_amount:.2f}'))
+        if self.change_amount is not None:
+            items.append(('Vuelto', f'${self.change_amount:.2f}'))
+        if self.bills_verified:
+            items.append(('Revisión física', 'Billetes revisados (lápiz/UV)'))
+        if self.pos_card_type:
+            items.append(('Tarjeta', self.pos_card_type.capitalize()))
+        if self.pos_card_last4:
+            items.append(('Últimos 4', f'****{self.pos_card_last4}'))
+        if self.pos_lot_number:
+            items.append(('Lote', self.pos_lot_number))
+        if self.pos_approval_code:
+            items.append(('Aprobación', self.pos_approval_code))
+        return items
 
 
 class ExchangeRate(models.Model):

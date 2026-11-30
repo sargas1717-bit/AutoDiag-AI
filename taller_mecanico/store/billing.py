@@ -1,4 +1,6 @@
+from datetime import date
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from pathlib import Path
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -27,19 +29,101 @@ def _require_cashier(user):
         raise PermissionDenied
 
 
+def _parse_optional_decimal(raw_value, *, label):
+    text = str(raw_value or '').strip().replace(',', '.')
+    if not text:
+        return None
+    try:
+        val = Decimal(text)
+    except (InvalidOperation, ValueError) as exc:
+        raise ValidationError(f'El {label} debe ser un número válido.') from exc
+    if not val.is_finite() or val < 0:
+        raise ValidationError(f'El {label} no puede ser negativo.')
+    return val.quantize(_CENT, rounding=ROUND_HALF_UP)
+
+
+def parse_payment_date(raw_value):
+    text = str(raw_value or '').strip()
+    if not text:
+        return None
+    try:
+        parsed = date.fromisoformat(text)
+    except ValueError as exc:
+        raise ValidationError('La fecha del pago no es válida.') from exc
+    if parsed > timezone.localdate():
+        raise ValidationError('La fecha del pago no puede ser futura.')
+    return parsed
+
+
+def validate_receipt_file(uploaded_file):
+    if not uploaded_file:
+        return
+    ext = Path(getattr(uploaded_file, 'name', '')).suffix.lower()
+    if ext and ext not in {'.jpg', '.jpeg', '.png', '.webp', '.pdf'}:
+        raise ValidationError('El comprobante debe ser una imagen (.jpg, .png, .webp) o .pdf.')
+
+
+def validate_unique_payment_reference(reference, *, exclude_order_id=None):
+    ref = (reference or '').strip()
+    if not ref:
+        return ''
+    if ref.isdigit() and not (6 <= len(ref) <= 12):
+        raise ValidationError('El número de referencia debe tener entre 6 y 12 dígitos.')
+    pago_exists = Pago.objects.filter(reference__iexact=ref).exists()
+    order_qs = Order.objects.filter(reported_payment_reference__iexact=ref)
+    if exclude_order_id:
+        order_qs = order_qs.exclude(pk=exclude_order_id)
+    if pago_exists or order_qs.exists():
+        raise ValidationError(f'La referencia "{ref}" ya fue registrada anteriormente.')
+    return ref
+
+
+def convert_currency_to_usd(*, currency, raw_amount, default_usd):
+    curr = (currency or 'USD').strip().upper()
+    if curr not in {'USD', 'BS'}:
+        curr = 'USD'
+    if not str(raw_amount or '').strip():
+        return curr, None, Decimal(str(default_usd)).quantize(_CENT, rounding=ROUND_HALF_UP)
+    parsed = _parse_positive_amount(raw_amount, label='monto de pago')
+    if curr == 'BS':
+        rate = ExchangeRate.current()
+        if not rate or rate.rate_bs <= 0:
+            raise ValidationError('No hay tasa BCV vigente para convertir el monto en Bs.')
+        usd_amount = (parsed / rate.rate_bs).quantize(_CENT, rounding=ROUND_HALF_UP)
+        return 'BS', parsed, usd_amount
+    return 'USD', parsed, parsed
+
+
 def parse_payments_from_post(post_data, *, default_amount, files_data=None):
     """Parse 1 or 2 payment lines from a checkout POST, defaulting to full cash if omitted."""
     method_1 = (post_data.get('payment_method') or '').strip()
     raw_amount_1 = (post_data.get('payment_amount') or '').strip()
+    currency_1 = (post_data.get('payment_currency') or 'USD').strip().upper()
     ref_1 = (post_data.get('payment_reference') or '').strip()
     note_1 = (post_data.get('payment_note') or '').strip()
     account_id_1 = (post_data.get('company_account') or '').strip()
     receipt_1 = files_data.get('receipt_image') if files_data else None
+    validate_receipt_file(receipt_1)
+
+    payment_date_1 = parse_payment_date(post_data.get('payment_date'))
+    issuing_bank_1 = (post_data.get('issuing_bank') or '').strip()
+    sender_contact_1 = (post_data.get('sender_contact') or '').strip()
+    sender_name_1 = (post_data.get('sender_name') or '').strip()
+    bill_serials_1 = (post_data.get('bill_serials') or '').strip()
+    tendered_1 = _parse_optional_decimal(post_data.get('tendered_amount'), label='monto entregado')
+    change_1 = _parse_optional_decimal(post_data.get('change_amount'), label='vuelto')
+    bills_verified_1 = post_data.get('bills_verified') in {'on', '1', 'true', 'True'}
+    pos_card_type_1 = (post_data.get('pos_card_type') or '').strip()
+    pos_card_last4_1 = (post_data.get('pos_card_last4') or '').strip()[:4]
+    pos_lot_1 = (post_data.get('pos_lot_number') or '').strip()
+    pos_approval_1 = (post_data.get('pos_approval_code') or '').strip()
 
     if not method_1 and not raw_amount_1:
         return [{
             'method': Pago.Method.EFECTIVO_USD,
             'amount': Decimal(str(default_amount)).quantize(_CENT, rounding=ROUND_HALF_UP),
+            'currency': 'USD',
+            'original_amount': None,
             'reference': '',
             'note': '',
             'company_account_id': account_id_1 or None,
@@ -48,18 +132,34 @@ def parse_payments_from_post(post_data, *, default_amount, files_data=None):
 
     payments = []
     if method_1 or raw_amount_1:
-        amount_1 = (
-            Decimal(str(default_amount))
-            if not raw_amount_1
-            else _parse_positive_amount(raw_amount_1, label='monto de pago')
+        curr_1, orig_1, amount_1 = convert_currency_to_usd(
+            currency=currency_1,
+            raw_amount=raw_amount_1,
+            default_usd=default_amount,
         )
+        if tendered_1 is not None and change_1 is None:
+            change_1 = max(Decimal('0.00'), (tendered_1 - amount_1).quantize(_CENT, rounding=ROUND_HALF_UP))
         payments.append({
             'method': method_1 or Pago.Method.EFECTIVO_USD,
-            'amount': amount_1.quantize(_CENT, rounding=ROUND_HALF_UP),
+            'amount': amount_1,
+            'currency': curr_1,
+            'original_amount': orig_1,
             'reference': ref_1,
             'note': note_1,
             'company_account_id': account_id_1 or None,
             'receipt_image': receipt_1,
+            'payment_date': payment_date_1,
+            'issuing_bank': issuing_bank_1,
+            'sender_contact': sender_contact_1,
+            'sender_name': sender_name_1,
+            'bill_serials': bill_serials_1,
+            'tendered_amount': tendered_1,
+            'change_amount': change_1,
+            'bills_verified': bills_verified_1,
+            'pos_card_type': pos_card_type_1,
+            'pos_card_last4': pos_card_last4_1,
+            'pos_lot_number': pos_lot_1,
+            'pos_approval_code': pos_approval_1,
         })
 
     method_2 = (post_data.get('payment_method_2') or '').strip()
@@ -71,6 +171,8 @@ def parse_payments_from_post(post_data, *, default_amount, files_data=None):
         payments.append({
             'method': method_2 or Pago.Method.EFECTIVO_USD,
             'amount': amount_2.quantize(_CENT, rounding=ROUND_HALF_UP),
+            'currency': 'USD',
+            'original_amount': amount_2.quantize(_CENT, rounding=ROUND_HALF_UP),
             'reference': ref_2,
             'note': note_2,
         })
@@ -146,6 +248,20 @@ def register_factura_payments(*, factura, payments, user, allow_partial=False):
             company_account=company_account,
             method=entry['method'],
             amount=entry['amount'],
+            currency=raw_entry.get('currency') or 'USD',
+            original_amount=raw_entry.get('original_amount'),
+            payment_date=raw_entry.get('payment_date'),
+            issuing_bank=(raw_entry.get('issuing_bank') or '')[:80],
+            sender_contact=(raw_entry.get('sender_contact') or '')[:120],
+            sender_name=(raw_entry.get('sender_name') or '')[:120],
+            bill_serials=(raw_entry.get('bill_serials') or '')[:255],
+            tendered_amount=raw_entry.get('tendered_amount'),
+            change_amount=raw_entry.get('change_amount'),
+            bills_verified=bool(raw_entry.get('bills_verified')),
+            pos_card_type=(raw_entry.get('pos_card_type') or '')[:20],
+            pos_card_last4=(raw_entry.get('pos_card_last4') or '')[:4],
+            pos_lot_number=(raw_entry.get('pos_lot_number') or '')[:20],
+            pos_approval_code=(raw_entry.get('pos_approval_code') or '')[:30],
             reference=entry['reference'],
             receipt_image=raw_entry.get('receipt_image') or '',
             verification_status=verification_status,
@@ -255,6 +371,12 @@ def issue_store_order_factura(*, order, user, payments=None):
         payments = [{
             'method': order.reported_payment_method or Pago.Method.EFECTIVO_USD,
             'amount': order.total,
+            'currency': order.reported_currency or 'USD',
+            'original_amount': order.reported_amount,
+            'payment_date': order.reported_payment_date,
+            'issuing_bank': order.reported_issuing_bank or '',
+            'sender_contact': order.reported_sender_contact or '',
+            'sender_name': order.reported_sender_name or '',
             'reference': order.reported_payment_reference or '',
             'note': order.reported_payment_note or '',
             'company_account': order.reported_company_account,

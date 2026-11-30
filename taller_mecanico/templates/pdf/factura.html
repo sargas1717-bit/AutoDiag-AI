@@ -102,7 +102,16 @@
                 {% for pago in pagos %}
                     <tr>
                         <td>{{ pago.recorded_at|date:"d/m/Y H:i" }}</td>
-                        <td>{{ pago.get_method_display }}</td>
+                        <td>
+                            {{ pago.get_method_display }}
+                            {% if pago.audit_summary_items %}
+                                <br><span class="muted">
+                                    {% for label, value in pago.audit_summary_items %}
+                                        {{ label }}: {{ value }}{% if not forloop.last %} · {% endif %}
+                                    {% endfor %}
+                                </span>
+                            {% endif %}
+                        </td>
                         <td>{{ pago.reference|default:"—" }}</td>
                         <td class="num">${{ pago.amount|floatformat:2 }}</td>
                     </tr>

@@ -82,12 +82,24 @@
                             {{ pago.recorded_at|date:"d/m/Y H:i" }}
                             {% if pago.company_account %} · Cuenta: {{ pago.company_account.title }}{% endif %}
                             {% if pago.reference %} · Ref: <code>{{ pago.reference }}</code>{% endif %}
+                            {% if pago.exchange_rate_bs %} · Tasa: Bs. {{ pago.exchange_rate_bs|floatformat:2 }}/USD{% endif %}
                         </p>
+                        {% if pago.audit_summary_items %}
+                            <p class="help" style="margin: 4px 0 0;">
+                                {% for label, value in pago.audit_summary_items %}
+                                    <strong>{{ label }}:</strong> {{ value }}{% if not forloop.last %} · {% endif %}
+                                {% endfor %}
+                            </p>
+                        {% endif %}
                         {% if pago.receipt_image %}
                             <div style="margin-top: 8px;">
-                                <a href="{{ pago.receipt_image.url }}" target="_blank" rel="noopener">
-                                    <img src="{{ pago.receipt_image.url }}" alt="Comprobante {{ pago.pk }}" style="max-width: 180px; max-height: 140px; border-radius: 8px; border: 1px solid var(--border); object-fit: cover;">
-                                </a>
+                                {% if ".pdf" in pago.receipt_image.name|lower %}
+                                    <a class="btn secondary" href="{{ pago.receipt_image.url }}" target="_blank" rel="noopener">Ver comprobante PDF</a>
+                                {% else %}
+                                    <a href="{{ pago.receipt_image.url }}" target="_blank" rel="noopener">
+                                        <img src="{{ pago.receipt_image.url }}" alt="Comprobante {{ pago.pk }}" style="max-width: 180px; max-height: 140px; border-radius: 8px; border: 1px solid var(--border); object-fit: cover;">
+                                    </a>
+                                {% endif %}
                             </div>
                         {% endif %}
                         {% if es_admin_operativo and pago.verification_status == 'pendiente' %}
