@@ -1,7 +1,7 @@
 from django.contrib import admin
 
 from accounts.models import PerfilUsuario
-from accounts.permissions import rol_de
+from accounts.permissions import es_admin_jefe, rol_de
 
 from .models import (
     CompanyPaymentAccount,
@@ -23,7 +23,7 @@ class StoreRoleAdminMixin:
         return (
             request.user.is_active
             and request.user.is_staff
-            and rol_de(request.user) == PerfilUsuario.Rol.ADMIN
+            and es_admin_jefe(request.user)
         )
 
     def has_module_permission(self, request):

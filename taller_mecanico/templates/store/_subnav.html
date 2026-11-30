@@ -4,7 +4,7 @@
         <a href="{% url 'store:pos' %}" class="store-subnav-link {% if request.resolver_match.url_name == 'pos' %}is-active{% endif %}">Punto de venta</a>
         <a href="{% url 'store:client_requests' %}" class="store-subnav-link {% if request.resolver_match.url_name == 'client_requests' %}is-active{% endif %}">Solicitudes tienda</a>
         <a href="{% url 'store:factura_list' %}" class="store-subnav-link {% if 'factura' in request.resolver_match.url_name|default:'' %}is-active{% endif %}">Facturas</a>
-        {% if rol_actual == 'ADMIN' %}
+        {% if es_admin_jefe %}
             <a href="{% url 'store:inventory_list' %}" class="store-subnav-link {% if request.resolver_match.url_name == 'inventory_list' %}is-active{% endif %}">Inventario</a>
             <a href="{% url 'store:inventory_import' %}" class="store-subnav-link {% if request.resolver_match.url_name == 'inventory_import' %}is-active{% endif %}">Importar inventario</a>
             <a href="{% url 'store:store_settings' %}" class="store-subnav-link {% if request.resolver_match.url_name == 'store_settings' %}is-active{% endif %}">Tasa y cuentas</a>

@@ -8,6 +8,9 @@
         <span class="eyebrow">Administración de cuentas</span>
         <h1>Usuarios registrados</h1>
         <p class="subtitle">Consulta, cambia el puesto o elimina cuentas registradas en el sistema.</p>
+        <div class="button-row">
+            <a class="btn secondary" href="{% url 'password_change' %}">Cambiar mi contraseña</a>
+        </div>
     </div>
     <div class="panel">
         <span class="badge">Solo administrador</span>
@@ -69,6 +72,15 @@
                             <div class="actions">
                                 <button class="link-button" type="submit">Guardar</button>
                             </form>
+                                {% if es_admin_sistema and usuario.pk != user.pk %}
+                                    <form method="post" class="inline-form" style="margin-top: 0;">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="accion" value="reset_password">
+                                        <input type="hidden" name="usuario_id" value="{{ usuario.pk }}">
+                                        <input type="password" name="nueva_clave" placeholder="Nueva clave (opcional)" minlength="8" style="max-width: 150px; padding: 6px 8px; font-size: 0.82rem;">
+                                        <button class="link-button" type="submit">Cambiar / Restablecer clave</button>
+                                    </form>
+                                {% endif %}
                                 {% if usuario.pk != user.pk and not usuario.is_superuser %}
                                     <form method="post" onsubmit="return confirm('¿Eliminar permanentemente a {{ usuario.username }}?');">
                                         {% csrf_token %}

@@ -42,6 +42,14 @@ class ConfiguracionRemitente(models.Model):
     email_remitente = models.EmailField(
         'Correo remitente de los reportes', blank=True
     )
+    smtp_host = models.CharField('Servidor SMTP', max_length=150, blank=True, default='smtp.gmail.com')
+    smtp_port = models.PositiveIntegerField('Puerto SMTP', default=587)
+    smtp_user = models.CharField('Usuario / Correo SMTP', max_length=150, blank=True)
+    smtp_password = models.CharField('Clave de aplicación SMTP', max_length=255, blank=True)
+    smtp_use_tls = models.BooleanField('Usar TLS', default=True)
+    smtp_use_ssl = models.BooleanField('Usar SSL', default=False)
+    telegram_bot_token = models.CharField('Token del bot Telegram', max_length=200, blank=True)
+    telegram_chat_id = models.CharField('Chat ID Telegram por defecto', max_length=80, blank=True)
     actualizado_en = models.DateTimeField('Actualizado', auto_now=True)
 
     class Meta:

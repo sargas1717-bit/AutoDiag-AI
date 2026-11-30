@@ -14,6 +14,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from accounts.decorators import rol_requerido
 from accounts.models import PerfilUsuario
 from accounts.permissions import (
+    es_admin_jefe,
     es_admin_operativo,
     es_cliente,
     es_tecnico,
@@ -305,10 +306,10 @@ def orden_detalle(request, orden_id):
         'form_editar': EditarOrdenForm(instance=orden) if admin_operativo else None,
         'form_item': ItemPresupuestoForm() if puede_operar else None,
         'form_evidencia': EvidenciaSintomaForm() if puede_evidenciar else None,
-        'es_admin': rol_de(request.user) == PerfilUsuario.Rol.ADMIN,
+        'es_admin': es_admin_jefe(request.user),
         'historial_cambios': (
             orden.historial_cambios.select_related('usuario').all()
-            if rol_de(request.user) == PerfilUsuario.Rol.ADMIN
+            if es_admin_jefe(request.user)
             else []
         ),
         'store_items': store_items,
@@ -732,10 +733,9 @@ def seguimiento_publico(request, token):
 
 @login_required
 def dashboard(request):
-    rol = rol_de(request.user)
-    if rol in {PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR}:
+    if es_admin_operativo(request.user):
         return redirect('dashboard_admin')
-    if rol == PerfilUsuario.Rol.MECANICO:
+    if es_tecnico(request.user):
         return redirect('dashboard_tecnico')
     return redirect('dashboard_cliente')
 

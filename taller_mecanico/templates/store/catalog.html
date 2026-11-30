@@ -81,7 +81,7 @@
                                         Agregar al carrito
                                     </button>
                                 </form>
-                            {% elif rol_actual == "ADMIN" %}
+                            {% elif es_admin_jefe %}
                                 <form method="post" action="{% url 'store:product_image_upload' product.pk %}" enctype="multipart/form-data" class="store-thumb-form">
                                     {% csrf_token %}
                                     <input type="hidden" name="workshop" value="{{ selected_workshop.pk }}">

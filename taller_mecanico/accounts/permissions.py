@@ -1,6 +1,11 @@
 from .models import PerfilUsuario
 
-ROLES_ADMIN_OPERATIVO = {PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR}
+ROLES_ADMIN_JEFE = {PerfilUsuario.Rol.ADMIN_SISTEMA, PerfilUsuario.Rol.ADMIN}
+ROLES_ADMIN_OPERATIVO = {
+    PerfilUsuario.Rol.ADMIN_SISTEMA,
+    PerfilUsuario.Rol.ADMIN,
+    PerfilUsuario.Rol.ASESOR,
+}
 ROLES_TECNICO = {PerfilUsuario.Rol.MECANICO}
 ROLES_CLIENTE = {PerfilUsuario.Rol.CLIENTE}
 
@@ -11,7 +16,9 @@ def obtener_perfil(user):
         return None
     perfil, _ = PerfilUsuario.objects.get_or_create(
         user=user,
-        defaults={'rol': PerfilUsuario.Rol.ADMIN if user.is_superuser else PerfilUsuario.Rol.CLIENTE},
+        defaults={
+            'rol': PerfilUsuario.Rol.ADMIN_SISTEMA if user.is_superuser else PerfilUsuario.Rol.CLIENTE
+        },
     )
     return perfil
 
@@ -20,9 +27,21 @@ def rol_de(user):
     if not user or not user.is_authenticated:
         return None
     if user.is_superuser:
-        return PerfilUsuario.Rol.ADMIN
+        return PerfilUsuario.Rol.ADMIN_SISTEMA
     perfil = obtener_perfil(user)
     return perfil.rol if perfil else None
+
+
+def es_admin_jefe(user):
+    return user.is_authenticated and (
+        user.is_superuser or rol_de(user) in ROLES_ADMIN_JEFE
+    )
+
+
+def es_admin_sistema(user):
+    return user.is_authenticated and (
+        user.is_superuser or rol_de(user) == PerfilUsuario.Rol.ADMIN_SISTEMA
+    )
 
 
 def es_admin_operativo(user):

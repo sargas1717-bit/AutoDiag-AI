@@ -8,7 +8,7 @@ import uuid
 from urllib.parse import quote
 
 from django.conf import settings
-from django.core.mail import EmailMessage
+from django.core.mail import EmailMessage, get_connection
 
 from workshop.pdf import construir_pdf
 
@@ -47,9 +47,14 @@ def _multipart(fields, files):
 
 
 def enviar_telegram(pdf, nombre_archivo, chat_id, caption=''):
-    token = os.environ.get('TELEGRAM_BOT_TOKEN') or getattr(
-        settings, 'TELEGRAM_BOT_TOKEN', ''
+    remitente = ConfiguracionRemitente.objects.first()
+    token = (
+        (remitente.telegram_bot_token if remitente and remitente.telegram_bot_token else '')
+        or os.environ.get('TELEGRAM_BOT_TOKEN')
+        or getattr(settings, 'TELEGRAM_BOT_TOKEN', '')
     )
+    if not chat_id and remitente and remitente.telegram_chat_id:
+        chat_id = remitente.telegram_chat_id
     if not token:
         raise DistribucionError('TELEGRAM_BOT_TOKEN no está configurado.')
     if not chat_id:
@@ -74,10 +79,44 @@ def enviar_telegram(pdf, nombre_archivo, chat_id, caption=''):
         raise DistribucionError(data.get('description', 'Telegram devolvió un error.'))
 
 
+def get_configured_email_connection():
+    """Return a Django email backend connection using DB SMTP settings if configured."""
+    remitente = ConfiguracionRemitente.objects.first()
+    if remitente and remitente.smtp_user and remitente.smtp_password:
+        return get_connection(
+            backend='django.core.mail.backends.smtp.EmailBackend',
+            host=remitente.smtp_host or 'smtp.gmail.com',
+            port=remitente.smtp_port or 587,
+            username=remitente.smtp_user,
+            password=remitente.smtp_password,
+            use_tls=remitente.smtp_use_tls,
+            use_ssl=remitente.smtp_use_ssl,
+            timeout=15,
+        )
+    return get_connection()
+
+
+def get_configured_from_email(fallback=None):
+    remitente = ConfiguracionRemitente.objects.first()
+    if remitente and remitente.email_remitente:
+        return remitente.email_remitente
+    if remitente and remitente.smtp_user:
+        return remitente.smtp_user
+    return fallback or getattr(settings, 'DEFAULT_FROM_EMAIL', 'autodiag@localhost')
+
+
 def enviar_email(pdf, nombre_archivo, destinatario, asunto, cuerpo, from_email=None):
     if not destinatario:
         raise DistribucionError('No se indicó el correo de destino.')
-    mensaje = EmailMessage(asunto, cuerpo, from_email=from_email, to=[destinatario])
+    connection = get_configured_email_connection()
+    effective_from = get_configured_from_email(from_email)
+    mensaje = EmailMessage(
+        asunto,
+        cuerpo,
+        from_email=effective_from,
+        to=[destinatario],
+        connection=connection,
+    )
     mensaje.attach(nombre_archivo, pdf, 'application/pdf')
     enviados = mensaje.send(fail_silently=False)
     if not enviados:

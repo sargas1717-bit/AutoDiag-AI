@@ -9,6 +9,7 @@ class PerfilUsuario(models.Model):
     """Vincula un usuario de Django con su rol dentro del taller."""
 
     class Rol(models.TextChoices):
+        ADMIN_SISTEMA = 'ADMIN_SISTEMA', 'Admin de Sistema'
         ADMIN = 'ADMIN', 'Administrador'
         ASESOR = 'ASESOR', 'Asesor de servicio'
         MECANICO = 'MECANICO', 'Mecánico'
@@ -20,7 +21,7 @@ class PerfilUsuario(models.Model):
         related_name='perfil',
         verbose_name='Usuario',
     )
-    rol = models.CharField('Rol', max_length=10, choices=Rol.choices, default=Rol.CLIENTE)
+    rol = models.CharField('Rol', max_length=20, choices=Rol.choices, default=Rol.CLIENTE)
     telefono = models.CharField('Teléfono', max_length=30, blank=True)
     especialidad = models.CharField('Especialidad', max_length=100, blank=True)
     taller = models.CharField('Taller', max_length=100, blank=True)
@@ -34,7 +35,11 @@ class PerfilUsuario(models.Model):
 
     @property
     def es_admin(self):
-        return self.rol == self.Rol.ADMIN
+        return self.rol in (self.Rol.ADMIN, self.Rol.ADMIN_SISTEMA)
+
+    @property
+    def es_admin_sistema(self):
+        return self.rol == self.Rol.ADMIN_SISTEMA
 
     @property
     def es_asesor(self):
@@ -55,8 +60,9 @@ class InvitacionPersonal(models.Model):
     codigo = models.CharField('Código', max_length=12, unique=True, editable=False)
     rol = models.CharField(
         'Puesto',
-        max_length=10,
+        max_length=20,
         choices=[
+            (PerfilUsuario.Rol.ADMIN, 'Administrador'),
             (PerfilUsuario.Rol.ASESOR, 'Asesor de servicio'),
             (PerfilUsuario.Rol.MECANICO, 'Mecánico'),
         ],

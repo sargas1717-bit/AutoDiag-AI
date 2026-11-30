@@ -133,6 +133,18 @@ class CrearPersonalForm(UserCreationForm):
         model = User
         fields = ('username', 'email', 'first_name', 'last_name')
 
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        from .permissions import es_admin_sistema
+
+        choices = [
+            (PerfilUsuario.Rol.ASESOR, 'Asesor de servicio'),
+            (PerfilUsuario.Rol.MECANICO, 'Mecánico'),
+        ]
+        if user and es_admin_sistema(user):
+            choices.insert(0, (PerfilUsuario.Rol.ADMIN, 'Administrador'))
+        self.fields['rol'].choices = choices
+
     def clean_email(self):
         email = self.cleaned_data['email'].strip().lower()
         if User.objects.filter(email__iexact=email).exists():
@@ -158,6 +170,18 @@ class InvitacionPersonalForm(forms.ModelForm):
     class Meta:
         model = InvitacionPersonal
         fields = ('rol', 'especialidad', 'telefono')
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        from .permissions import es_admin_sistema
+
+        choices = [
+            (PerfilUsuario.Rol.ASESOR, 'Asesor de servicio'),
+            (PerfilUsuario.Rol.MECANICO, 'Mecánico'),
+        ]
+        if user and es_admin_sistema(user):
+            choices.insert(0, (PerfilUsuario.Rol.ADMIN, 'Administrador'))
+        self.fields['rol'].choices = choices
 
     def save(self, creado_por, commit=True):
         invitacion = super().save(commit=False)

@@ -6,7 +6,7 @@ from django.db.models import F, Q
 from django.utils import timezone
 
 from accounts.models import PerfilUsuario
-from accounts.permissions import rol_de
+from accounts.permissions import es_admin_jefe, es_admin_operativo, rol_de
 from workshop.models import OrdenFalla as OrderRepairModel
 
 from .models import (
@@ -76,12 +76,7 @@ def update_order_totals(order):
 
 
 def _require_cashier(user):
-    if not user or not user.is_authenticated:
-        raise PermissionDenied
-    if rol_de(user) not in (
-        PerfilUsuario.Rol.ADMIN,
-        PerfilUsuario.Rol.ASESOR,
-    ):
+    if not es_admin_operativo(user):
         raise PermissionDenied
 
 
@@ -266,10 +261,14 @@ def _validate_movement_permission(user, movement_type):
 
     role = rol_de(user)
     if movement_type in _ADMIN_ONLY_MOVEMENTS:
-        if role != PerfilUsuario.Rol.ADMIN:
+        if not es_admin_jefe(user):
             raise PermissionDenied
     elif movement_type == InventoryMovement.MovementType.SALE:
-        if role not in (PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR):
+        if role not in (
+            PerfilUsuario.Rol.ADMIN_SISTEMA,
+            PerfilUsuario.Rol.ADMIN,
+            PerfilUsuario.Rol.ASESOR,
+        ):
             raise PermissionDenied
     elif movement_type == InventoryMovement.MovementType.REPAIR_CONSUMPTION:
         if role not in (
@@ -308,7 +307,7 @@ def _validate_order_item(stock, movement_type, order_item, user, repair_order):
         if repair_order.cliente_id:
             if repair_order.cliente_id != user.pk:
                 raise PermissionDenied
-        elif rol_de(user) not in (PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR):
+        elif not es_admin_operativo(user):
             raise PermissionDenied
     elif repair_order and item.order.repair_order_id != repair_order.pk:
         raise ValidationError('La orden de reparación no coincide con la línea.')
@@ -452,9 +451,7 @@ def create_client_order(
 
 @transaction.atomic
 def review_client_order_item(*, order_id, item_id, decision, user):
-    if not user or not user.is_authenticated:
-        raise PermissionDenied
-    if rol_de(user) not in (PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR):
+    if not es_admin_operativo(user):
         raise PermissionDenied
     if decision not in (
         OrderItem.ApprovalStatus.APPROVED,
@@ -733,7 +730,7 @@ def decide_repair_item(*, order_id, item_id, decision, user):
     if order.repair_order.cliente_id:
         if role != PerfilUsuario.Rol.CLIENTE or order.customer_id != user.pk or order.repair_order.cliente_id != user.pk:
             raise PermissionDenied
-    elif role not in (PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR):
+    elif not es_admin_operativo(user):
         raise PermissionDenied
     if order.status != Order.Status.PENDING_APPROVAL:
         raise ValidationError('La solicitud ya no está pendiente de aprobación.')

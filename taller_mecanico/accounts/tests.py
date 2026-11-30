@@ -495,3 +495,117 @@ class PersonalTests(TestCase):
         self.assertEqual(chat.status_code, 200)
         mensajes = MensajeOrden.objects.filter(orden=orden).first()
         self.assertTrue(mensajes.leidos_por.filter(pk=mecanico.pk).exists())
+
+
+class AdminSistemaAndRecoveryTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin_jefe = User.objects.create_user(
+            username='jefe_admin',
+            password='ClaveSegura123',
+        )
+        cls.admin_jefe.perfil.rol = PerfilUsuario.Rol.ADMIN
+        cls.admin_jefe.perfil.save(update_fields=['rol'])
+
+        cls.admin_sistema = User.objects.create_user(
+            username='sys_admin',
+            password='ClaveSegura123',
+        )
+        cls.admin_sistema.perfil.rol = PerfilUsuario.Rol.ADMIN_SISTEMA
+        cls.admin_sistema.perfil.save(update_fields=['rol'])
+
+        cls.cliente = User.objects.create_user(
+            username='cliente_soporte',
+            email='cliente_soporte@example.com',
+            password='ClaveSegura123',
+        )
+
+    def test_only_admin_sistema_can_access_system_config_and_reset_passwords(self):
+        from distribucion.models import ConfiguracionRemitente
+
+        # Regular ADMIN has operational access (gestionar_usuarios) but NOT configurar_sistema
+        self.client.force_login(self.admin_jefe)
+        self.assertEqual(self.client.get(reverse('gestionar_usuarios')).status_code, 200)
+        self.assertEqual(self.client.get(reverse('configurar_sistema')).status_code, 403)
+        self.assertEqual(
+            self.client.post(reverse('gestionar_usuarios'), {
+                'accion': 'reset_password',
+                'usuario_id': self.cliente.pk,
+            }).status_code,
+            403,
+        )
+
+        # ADMIN_SISTEMA accesses configurar_sistema, saves SMTP/Telegram, and resets user password
+        self.client.force_login(self.admin_sistema)
+        self.assertEqual(self.client.get(reverse('configurar_sistema')).status_code, 200)
+        resp = self.client.post(reverse('configurar_sistema'), {
+            'action': 'save_smtp',
+            'email_remitente': 'soporte@gmail.com',
+            'smtp_host': 'smtp.gmail.com',
+            'smtp_port': '587',
+            'smtp_user': 'soporte@gmail.com',
+            'smtp_password': 'app-password-123',
+            'smtp_use_tls': 'on',
+            'telegram_bot_token': '123:ABC',
+            'telegram_chat_id': '99999',
+        })
+        self.assertEqual(resp.status_code, 302)
+        cfg = ConfiguracionRemitente.obtener()
+        self.assertEqual(cfg.smtp_user, 'soporte@gmail.com')
+        self.assertEqual(cfg.telegram_bot_token, '123:ABC')
+
+        old_hash = self.cliente.password
+        reset_resp = self.client.post(reverse('gestionar_usuarios'), {
+            'accion': 'reset_password',
+            'usuario_id': self.cliente.pk,
+        })
+        self.assertEqual(reset_resp.status_code, 302)
+        self.cliente.refresh_from_db()
+        self.assertNotEqual(self.cliente.password, old_hash)
+
+    def test_password_reset_page_renders_and_links_from_login(self):
+        login_resp = self.client.get(reverse('login'))
+        self.assertContains(login_resp, reverse('password_reset'))
+        reset_resp = self.client.get(reverse('password_reset'))
+        self.assertEqual(reset_resp.status_code, 200)
+
+    def test_admin_sistema_can_invite_admin_for_registration(self):
+        from .models import InvitacionPersonal
+
+        # Regular ADMIN cannot generate an ADMIN invitation code
+        self.client.force_login(self.admin_jefe)
+        denied_resp = self.client.post(reverse('gestionar_personal'), {
+            'crear_invitacion': '1',
+            'rol': PerfilUsuario.Rol.ADMIN,
+            'especialidad': 'Dueño',
+            'telefono': '5550001',
+        })
+        self.assertEqual(denied_resp.status_code, 200)
+        self.assertFalse(InvitacionPersonal.objects.filter(rol=PerfilUsuario.Rol.ADMIN).exists())
+
+        # ADMIN_SISTEMA can generate an ADMIN invitation code
+        self.client.force_login(self.admin_sistema)
+        ok_resp = self.client.post(reverse('gestionar_personal'), {
+            'crear_invitacion': '1',
+            'rol': PerfilUsuario.Rol.ADMIN,
+            'especialidad': 'Dueño del taller',
+            'telefono': '5550002',
+        })
+        self.assertEqual(ok_resp.status_code, 302)
+        invitacion = InvitacionPersonal.objects.get(rol=PerfilUsuario.Rol.ADMIN)
+
+        # Registering with that code assigns the ADMIN role
+        self.client.logout()
+        reg_resp = self.client.post(reverse('registro'), {
+            'username': 'dueno_nuevo',
+            'email': 'dueno@taller.local',
+            'first_name': 'Carlos',
+            'last_name': 'Dueño',
+            'telefono': '5550002',
+            'codigo_puesto': invitacion.codigo,
+            'password1': 'ClaveSegura123',
+            'password2': 'ClaveSegura123',
+        })
+        self.assertEqual(reg_resp.status_code, 302)
+        nuevo_dueno = User.objects.get(username='dueno_nuevo')
+        self.assertEqual(nuevo_dueno.perfil.rol, PerfilUsuario.Rol.ADMIN)

@@ -910,7 +910,7 @@
                     </svg>
                 </a>
                 {% if es_admin_operativo %}
-                    {% if rol_actual == 'ADMIN' %}
+                    {% if es_admin_jefe %}
                         <details class="nav-group">
                             <summary class="nav-summary">Usuarios</summary>
                             <div class="nav-menu">
@@ -924,6 +924,9 @@
                             <div class="nav-menu">
                                 <a href="{% url 'configurar_remitente' %}">Contacto y envío de reportes</a>
                                 <a href="{% url 'store:store_settings' %}">Tasa del día y cuentas de pago</a>
+                                {% if es_admin_sistema %}
+                                    <a href="{% url 'configurar_sistema' %}">Sistema, APIs y Gmail</a>
+                                {% endif %}
                             </div>
                         </details>
                     {% else %}

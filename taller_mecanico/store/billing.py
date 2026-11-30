@@ -6,7 +6,7 @@ from django.db.models import Sum
 from django.utils import timezone
 
 from accounts.models import PerfilUsuario
-from accounts.permissions import rol_de
+from accounts.permissions import es_admin_operativo
 
 from .models import (
     CompanyPaymentAccount,
@@ -23,12 +23,7 @@ _CENT = Decimal('0.01')
 
 
 def _require_cashier(user):
-    if not user or not user.is_authenticated:
-        raise PermissionDenied
-    if rol_de(user) not in (
-        PerfilUsuario.Rol.ADMIN,
-        PerfilUsuario.Rol.ASESOR,
-    ):
+    if not es_admin_operativo(user):
         raise PermissionDenied
 
 

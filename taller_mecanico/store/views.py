@@ -1233,12 +1233,11 @@ def inventory_export(request):
 
 
 def _puede_ver_factura(user, factura):
-    from accounts.permissions import rol_de
+    from accounts.permissions import es_admin_operativo, rol_de
 
-    rol = rol_de(user)
-    if rol in (PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR):
+    if es_admin_operativo(user):
         return True
-    if rol == PerfilUsuario.Rol.CLIENTE:
+    if rol_de(user) == PerfilUsuario.Rol.CLIENTE:
         if factura.customer_id == user.pk:
             return True
         if factura.repair_order_id and factura.repair_order.cliente_id == user.pk:

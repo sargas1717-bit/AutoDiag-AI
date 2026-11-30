@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+
+{% block title %}Sistema, APIs y Gmail | AutoDiag AI{% endblock %}
+
+{% block content %}
+<section class="hero">
+    <div>
+        <span class="eyebrow">Solo Admin de Sistema</span>
+        <h1>Configuración del sistema, APIs y correo</h1>
+        <p class="subtitle">Administra las credenciales de Gmail SMTP, Telegram y las APIs de diagnóstico IA sin editar archivos manualmente.</p>
+    </div>
+</section>
+
+<section class="grid">
+    <article class="card">
+        <h2>Correo Gmail / SMTP y Telegram</h2>
+        <form method="post">
+            {% csrf_token %}
+            <label class="field">
+                <span>Correo remitente</span>
+                <input type="email" name="email_remitente" value="{{ remitente.email_remitente }}" placeholder="taller@gmail.com">
+            </label>
+            <label class="field">
+                <span>Servidor SMTP</span>
+                <input type="text" name="smtp_host" value="{{ remitente.smtp_host|default:'smtp.gmail.com' }}">
+            </label>
+            <label class="field">
+                <span>Puerto SMTP</span>
+                <input type="number" name="smtp_port" value="{{ remitente.smtp_port|default:587 }}">
+            </label>
+            <label class="field">
+                <span>Usuario / Correo SMTP (Gmail)</span>
+                <input type="text" name="smtp_user" value="{{ remitente.smtp_user }}" placeholder="taller@gmail.com">
+            </label>
+            <label class="field">
+                <span>Clave de aplicación SMTP {% if has_smtp_password %}<small class="status">Configurada</small>{% endif %}</span>
+                <input type="password" name="smtp_password" placeholder="Dejar vacío para conservar la actual">
+            </label>
+            <div class="button-row" style="margin-top: 0;">
+                <label style="display:flex; align-items:center; gap:6px;"><input type="checkbox" name="smtp_use_tls" {% if remitente.smtp_use_tls %}checked{% endif %} style="width:auto;"> TLS (587)</label>
+                <label style="display:flex; align-items:center; gap:6px;"><input type="checkbox" name="smtp_use_ssl" {% if remitente.smtp_use_ssl %}checked{% endif %} style="width:auto;"> SSL (465)</label>
+            </div>
+
+            <h3 style="margin-top: 16px;">Telegram</h3>
+            <label class="field">
+                <span>Token del bot Telegram {% if has_tg_token %}<small class="status">Configurado</small>{% endif %}</span>
+                <input type="password" name="telegram_bot_token" placeholder="Dejar vacío para conservar el actual">
+            </label>
+            <label class="field">
+                <span>Chat ID por defecto</span>
+                <input type="text" name="telegram_chat_id" value="{{ remitente.telegram_chat_id }}">
+            </label>
+
+            <div class="button-row">
+                <button class="btn primary" type="submit" name="action" value="save_smtp">Guardar correo y Telegram</button>
+                <button class="btn secondary" type="submit" name="action" value="test_smtp">Probar conexión SMTP</button>
+            </div>
+        </form>
+    </article>
+
+    <article class="card">
+        <h2>APIs de Diagnóstico IA (YAML)</h2>
+        <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="save_ia">
+            <label class="field">
+                <span>Proveedor activo</span>
+                <select name="provider">
+                    <option value="ollama" {% if provider == 'ollama' %}selected{% endif %}>Ollama</option>
+                    <option value="gemini" {% if provider == 'gemini' %}selected{% endif %}>Gemini</option>
+                    <option value="openai" {% if provider == 'openai' %}selected{% endif %}>OpenAI</option>
+                </select>
+            </label>
+
+            <h3 style="margin-top: 12px;">Ollama</h3>
+            <div class="button-row" style="margin-top: 0;">
+                <label style="display:flex; align-items:center; gap:6px;"><input type="checkbox" name="ollama_cloud_enabled" {% if ollama.cloud_enabled %}checked{% endif %} style="width:auto;"> Cloud activo</label>
+                <label style="display:flex; align-items:center; gap:6px;"><input type="checkbox" name="ollama_local_enabled" {% if ollama.local_enabled %}checked{% endif %} style="width:auto;"> Local activo</label>
+            </div>
+            <label class="field">
+                <span>URL Cloud</span>
+                <input type="url" name="ollama_base_url" value="{{ ollama.base_url|default:'https://ollama.com' }}">
+            </label>
+            <label class="field">
+                <span>URL Local</span>
+                <input type="url" name="ollama_local_base_url" value="{{ ollama.local_base_url|default:'http://127.0.0.1:11434' }}">
+            </label>
+            <label class="field">
+                <span>API Key Ollama {% if has_ollama_key %}<small class="status">Configurada</small>{% endif %}</span>
+                <input type="password" name="ollama_api_key" placeholder="Dejar vacío para conservar">
+            </label>
+
+            <h3 style="margin-top: 12px;">Gemini</h3>
+            <label class="field">
+                <span>Modelo Gemini</span>
+                <input type="text" name="gemini_model" value="{{ gemini.model|default:'gemini-3-flash-preview' }}">
+            </label>
+            <label class="field">
+                <span>API Key Gemini {% if has_gemini_key %}<small class="status">Configurada</small>{% endif %}</span>
+                <input type="password" name="gemini_api_key" placeholder="Dejar vacío para conservar">
+            </label>
+
+            <h3 style="margin-top: 12px;">OpenAI</h3>
+            <label class="field">
+                <span>API Key OpenAI {% if has_openai_key %}<small class="status">Configurada</small>{% endif %}</span>
+                <input type="password" name="openai_api_key" placeholder="Dejar vacío para conservar">
+            </label>
+
+            <button class="btn primary" type="submit">Guardar configuración IA</button>
+        </form>
+    </article>
+</section>
+{% endblock %}

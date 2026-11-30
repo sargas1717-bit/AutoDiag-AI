@@ -19,6 +19,7 @@ from django.conf.urls.static import static
 from django.contrib.auth import views as auth_views
 from django.urls import include, path
 
+from accounts import system_views as accounts_system_views
 from accounts import views as accounts_views
 from workshop import views as workshop_views
 
@@ -28,11 +29,17 @@ urlpatterns = [
     path('login/', auth_views.LoginView.as_view(template_name='registration/login.html'), name='login'),
     path('logout/', auth_views.LogoutView.as_view(), name='logout'),
     path('', views.home, name='home'),
+    path(
+        'accounts/password_reset/',
+        accounts_system_views.CustomPasswordResetView.as_view(),
+        name='password_reset',
+    ),
     path('accounts/', include('django.contrib.auth.urls')),
     path('registro/', accounts_views.registro, name='registro'),
     path('perfil/', accounts_views.perfil_cliente, name='perfil_cliente'),
     path('personal/', accounts_views.gestionar_personal, name='gestionar_personal'),
     path('usuarios/', accounts_views.gestionar_usuarios, name='gestionar_usuarios'),
+    path('sistema/configuracion/', accounts_system_views.configurar_sistema, name='configurar_sistema'),
     path('panel/', workshop_views.dashboard, name='dashboard'),
     path('panel/admin/', workshop_views.dashboard_admin, name='dashboard_admin'),
     path('panel/cliente/', workshop_views.dashboard_cliente, name='dashboard_cliente'),
