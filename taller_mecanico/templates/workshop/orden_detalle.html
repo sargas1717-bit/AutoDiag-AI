@@ -284,16 +284,16 @@
                             <div class="parts-search-bar">
                                 <input
                                     type="search"
-                                    id="parts-search-input"
+                                    class="parts-search-input"
                                     placeholder="Ej: filtro de aceite, pastillas de freno, bujía, SKU..."
                                     autocomplete="off"
                                 >
-                                <button type="button" class="btn secondary" id="parts-toggle-all">Ver todos ({{ repair_products|length }})</button>
+                                <button type="button" class="btn secondary parts-toggle-all">Ver todos ({{ repair_products|length }})</button>
                             </div>
-                            <p class="help" id="parts-search-hint" style="margin-top: 8px;">
+                            <p class="help parts-search-hint" style="margin-top: 8px;">
                                 Escribe al menos 2 letras para buscar en tienda, o pulsa <strong>Ver todos</strong>. El cliente debe aprobar cada repuesto antes de descontar existencias.
                             </p>
-                            <div class="parts-results-list" id="parts-results-list" hidden>
+                            <div class="parts-results-list" hidden>
                                 {% for product in repair_products %}
                                     <div
                                         class="parts-result-row"
@@ -322,7 +322,7 @@
                                     </div>
                                 {% endfor %}
                             </div>
-                            <p class="empty" id="parts-no-match" hidden>
+                            <p class="empty parts-no-match" hidden>
                                 No se encontró ese repuesto en el inventario de la tienda. Si es una pieza externa, agrégala arriba en <strong>Agregar ítem al presupuesto</strong>.
                             </p>
                         {% else %}
@@ -332,33 +332,64 @@
                 {% endif %}
 
                 {% if puede_agregar_repuesto_cliente %}
-                    <h3 style="margin-top: 20px;">Elegir repuestos de la tienda para tu orden</h3>
-                    {% if repair_products %}
-                        <div class="repair-product-grid">
-                            {% for product in repair_products %}
-                                <article class="repair-product">
-                                    <div>
-                                        <strong>{{ product.name }}</strong>
-                                        <p class="help">{{ product.category.name }} · SKU {{ product.sku }}</p>
-                                        <p class="help">Disponible en {{ orden.taller.nombre }}: {{ product.repair_available }} {{ product.get_unit_display }}</p>
-                                    </div>
-                                    <strong>{{ product.sale_price|usd_bs:exchange_rate }}</strong>
-                                    <form method="post" action="{% url 'store:client_add_repair_product' orden.pk product.pk %}">
-                                        {% csrf_token %}
-                                        <label class="field">
-                                            <span>Cantidad</span>
-                                            <input type="number" name="quantity" min="0.001" step="0.001" value="1">
-                                        </label>
-                                        <button class="btn primary" type="submit" {% if product.repair_available <= 0 %}disabled{% endif %}>
-                                            Agregar a mi orden
-                                        </button>
-                                    </form>
-                                </article>
-                            {% endfor %}
+                    <div class="parts-lookup-box">
+                        <div class="parts-lookup-head">
+                            <div>
+                                <h3 style="margin: 0;">Elegir repuestos de la tienda para tu orden</h3>
+                                <p class="help" style="margin-top: 4px;">
+                                    Busca el repuesto que deseas agregar desde {{ orden.taller.nombre }} por nombre, categoría o SKU.
+                                </p>
+                            </div>
                         </div>
-                    {% else %}
-                        <p class="empty">No hay productos activos en la tienda para esta sede.</p>
-                    {% endif %}
+                        {% if repair_products %}
+                            <div class="parts-search-bar">
+                                <input
+                                    type="search"
+                                    class="parts-search-input"
+                                    placeholder="Ej: filtro de aceite, pastillas de freno, bujía, SKU..."
+                                    autocomplete="off"
+                                >
+                                <button type="button" class="btn secondary parts-toggle-all">Ver todos ({{ repair_products|length }})</button>
+                            </div>
+                            <p class="help parts-search-hint" style="margin-top: 8px;">
+                                Escribe al menos 2 letras para buscar en tienda, o pulsa <strong>Ver todos</strong>.
+                            </p>
+                            <div class="parts-results-list" hidden>
+                                {% for product in repair_products %}
+                                    <div
+                                        class="parts-result-row"
+                                        data-search="{{ product.name|lower }} {{ product.category.name|lower }} {{ product.sku|lower }}"
+                                    >
+                                        <div class="parts-result-info">
+                                            <div class="parts-result-title">
+                                                <strong>{{ product.name }}</strong>
+                                                {% if product.repair_available > 0 %}
+                                                    <span class="status" style="background: rgba(34, 197, 94, 0.16); color: #86efac;">
+                                                        Disponible: {{ product.repair_available }} {{ product.get_unit_display }}
+                                                    </span>
+                                                {% else %}
+                                                    <span class="status danger">Sin stock</span>
+                                                {% endif %}
+                                            </div>
+                                            <p class="help">{{ product.category.name }} · SKU {{ product.sku }} · <strong>{{ product.sale_price|usd_bs:exchange_rate }}</strong></p>
+                                        </div>
+                                        <form method="post" action="{% url 'store:client_add_repair_product' orden.pk product.pk %}" class="parts-suggest-form">
+                                            {% csrf_token %}
+                                            <input type="number" name="quantity" min="0.001" step="0.001" value="1" aria-label="Cantidad">
+                                            <button class="btn primary" type="submit" {% if product.repair_available <= 0 %}disabled{% endif %}>
+                                                Agregar a mi orden
+                                            </button>
+                                        </form>
+                                    </div>
+                                {% endfor %}
+                            </div>
+                            <p class="empty parts-no-match" hidden>
+                                No se encontró ese repuesto en el inventario de la tienda para esta sede.
+                            </p>
+                        {% else %}
+                            <p class="empty">No hay productos activos en la tienda para esta sede.</p>
+                        {% endif %}
+                    </div>
                 {% endif %}
 
                 {% if es_admin_operativo %}
@@ -656,12 +687,12 @@
         }
     })();
 
-    (function () {
-        const input = document.getElementById('parts-search-input');
-        const list = document.getElementById('parts-results-list');
-        const toggleBtn = document.getElementById('parts-toggle-all');
-        const noMatch = document.getElementById('parts-no-match');
-        const hint = document.getElementById('parts-search-hint');
+    document.querySelectorAll('.parts-lookup-box').forEach((box) => {
+        const input = box.querySelector('.parts-search-input');
+        const list = box.querySelector('.parts-results-list');
+        const toggleBtn = box.querySelector('.parts-toggle-all');
+        const noMatch = box.querySelector('.parts-no-match');
+        const hint = box.querySelector('.parts-search-hint');
         if (!input || !list) return;
 
         const rows = Array.from(list.querySelectorAll('.parts-result-row'));
@@ -699,7 +730,7 @@
                 renderParts();
             });
         }
-    })();
+    });
 </script>
 <style>
     .parts-lookup-box {

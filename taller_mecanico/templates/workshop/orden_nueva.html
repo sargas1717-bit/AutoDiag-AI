@@ -18,16 +18,29 @@
         <div class="form-section-grid">
             <div class="card">
                 <h2>Vehículo</h2>
-                {% for field in form %}
-                    {% if field.name == 'vehiculo' or field.name == 'placa' or field.name == 'marca' or field.name == 'modelo' or field.name == 'anio' or field.name == 'motor' %}
-                        <div class="field">
-                            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-                            {{ field }}
-                            {% if field.help_text %}<p class="help">{{ field.help_text|safe }}</p>{% endif %}
-                            {% for error in field.errors %}<p class="errorlist">{{ error }}</p>{% endfor %}
-                        </div>
-                    {% endif %}
-                {% endfor %}
+                {% if form.vehiculo.is_hidden %}
+                    {{ form.vehiculo }}
+                    <p class="subtitle" style="margin-bottom: 12px;">Registra los datos de tu vehículo para esta orden.</p>
+                {% else %}
+                    <div class="field">
+                        <label for="{{ form.vehiculo.id_for_label }}">{{ form.vehiculo.label }}</label>
+                        {{ form.vehiculo }}
+                        {% if form.vehiculo.help_text %}<p class="help">{{ form.vehiculo.help_text|safe }}</p>{% endif %}
+                        {% for error in form.vehiculo.errors %}<p class="errorlist">{{ error }}</p>{% endfor %}
+                    </div>
+                {% endif %}
+                <div id="new-vehicle-fields">
+                    {% for field in form %}
+                        {% if field.name == 'placa' or field.name == 'marca' or field.name == 'modelo' or field.name == 'anio' or field.name == 'motor' %}
+                            <div class="field">
+                                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                                {{ field }}
+                                {% if field.help_text %}<p class="help">{{ field.help_text|safe }}</p>{% endif %}
+                                {% for error in field.errors %}<p class="errorlist">{{ error }}</p>{% endfor %}
+                            </div>
+                        {% endif %}
+                    {% endfor %}
+                </div>
             </div>
 
             <div class="card">
@@ -142,5 +155,20 @@
             }
         });
     });
+
+    (function () {
+        const vehiculoSelect = document.querySelector('select[name="vehiculo"]');
+        const newFields = document.getElementById('new-vehicle-fields');
+        if (!vehiculoSelect || !newFields) return;
+
+        function toggleNewVehicle() {
+            const hasErrors = Boolean(newFields.querySelector('.errorlist'));
+            const showNew = hasErrors || !vehiculoSelect.value;
+            newFields.hidden = !showNew;
+        }
+
+        vehiculoSelect.addEventListener('change', toggleNewVehicle);
+        toggleNewVehicle();
+    })();
 </script>
 {% endblock %}

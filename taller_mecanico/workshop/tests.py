@@ -216,3 +216,22 @@ class HistorialCambioOrdenTests(TestCase):
         self.assertContains(resp_admin, 'data-order-section="historial"')
         self.assertContains(resp_admin, 'Yaris')
         self.assertContains(resp_admin, 'hist-asesor')
+
+    def test_cliente_solo_ve_sus_propios_vehiculos_al_crear_orden(self):
+        otro_cliente = User.objects.create_user(username='otro-cli-veh')
+        vehiculo_ajeno = Vehiculo.objects.create(
+            placa='AJENO99', marca='Ford', modelo='Fiesta', anio=2018, cliente=otro_cliente
+        )
+        self.client.force_login(self.cliente)
+        resp = self.client.get(reverse('orden_nueva'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, self.vehiculo.placa)
+        self.assertNotContains(resp, vehiculo_ajeno.placa)
+
+        # Cliente sin vehículos no ve el selector ni carros ajenos
+        self.client.force_login(otro_cliente)
+        vehiculo_ajeno.delete()
+        resp_sin_veh = self.client.get(reverse('orden_nueva'))
+        self.assertEqual(resp_sin_veh.status_code, 200)
+        self.assertNotContains(resp_sin_veh, self.vehiculo.placa)
+        self.assertContains(resp_sin_veh, 'Registra los datos de tu vehículo para esta orden.')

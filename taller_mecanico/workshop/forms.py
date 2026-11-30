@@ -108,17 +108,32 @@ class OrdenFallaForm(forms.ModelForm):
         if not self.fields['taller'].queryset.exists():
             taller, _ = Taller.objects.get_or_create(nombre='Taller AutoDiag')
             self.fields['taller'].queryset = Taller.objects.filter(pk=taller.pk)
-        self.fields['vehiculo'].queryset = Vehiculo.objects.order_by('placa')
-        self.fields['vehiculo'].required = False
-        self.fields['vehiculo'].help_text = (
-            'Selecciona un vehículo existente o complétalo abajo para registrarlo.'
-        )
-
         if es_cliente(user):
+            vehiculos_cliente = Vehiculo.objects.filter(cliente=user).order_by('placa')
+            self.fields['vehiculo'].queryset = vehiculos_cliente
+            self.fields['vehiculo'].label = 'Mis vehículos'
+            self.fields['vehiculo'].empty_label = '+ Registrar un vehículo nuevo'
+            self.fields['vehiculo'].required = False
+            if vehiculos_cliente.exists():
+                self.fields['vehiculo'].help_text = (
+                    'Elige uno de tus vehículos o selecciona "+ Registrar un vehículo nuevo".'
+                )
+                if not self.is_bound and vehiculos_cliente.count() == 1:
+                    self.initial.setdefault('vehiculo', vehiculos_cliente.first().pk)
+            else:
+                self.fields['vehiculo'].widget = forms.HiddenInput()
+                self.fields['vehiculo'].help_text = ''
             self.instance.cliente = user
             self.fields['narrativa_cliente'].required = True
             for campo in ('cliente', 'nombre_cliente_walkin', 'telefono_cliente_walkin'):
                 self.fields.pop(campo, None)
+        else:
+            self.fields['vehiculo'].queryset = Vehiculo.objects.select_related('cliente').order_by('placa')
+            self.fields['vehiculo'].empty_label = '+ Registrar vehículo nuevo'
+            self.fields['vehiculo'].required = False
+            self.fields['vehiculo'].help_text = (
+                'Selecciona un vehículo existente o déjalo en "+ Registrar vehículo nuevo" para ingresarlo abajo.'
+            )
 
     def clean(self):
         cleaned_data = super().clean()
