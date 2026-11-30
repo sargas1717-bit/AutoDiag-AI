@@ -1,0 +1,35 @@
+{% if es_admin_jefe %}
+<section class="panel" style="margin-top: 20px;">
+    <details>
+        <summary style="cursor: pointer; font-weight: 700; color: #fcd34d;">
+            Registro de cambios en tienda e inventario (Solo Administrador · {{ store_audit_logs|length }})
+        </summary>
+        {% if store_audit_logs %}
+            <div class="table-wrap" style="margin-top: 12px;">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Fecha</th>
+                            <th>Usuario</th>
+                            <th>Acción</th>
+                            <th>Detalle</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for log in store_audit_logs %}
+                            <tr>
+                                <td>{{ log.creado_en|date:"d/m/Y H:i" }}</td>
+                                <td>{% if log.usuario %}{{ log.usuario.get_full_name|default:log.usuario.get_username }}{% else %}Sistema{% endif %}</td>
+                                <td><strong>{{ log.accion }}</strong></td>
+                                <td>{{ log.detalle|default:"—" }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p class="empty" style="margin-top: 10px;">Aún no hay cambios registrados en tienda o inventario.</p>
+        {% endif %}
+    </details>
+</section>
+{% endif %}

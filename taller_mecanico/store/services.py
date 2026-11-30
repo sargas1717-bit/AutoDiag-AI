@@ -261,7 +261,7 @@ def _validate_movement_permission(user, movement_type):
 
     role = rol_de(user)
     if movement_type in _ADMIN_ONLY_MOVEMENTS:
-        if not es_admin_jefe(user):
+        if not es_admin_operativo(user):
             raise PermissionDenied
     elif movement_type == InventoryMovement.MovementType.SALE:
         if role not in (
@@ -618,7 +618,8 @@ def client_add_repair_item(*, repair_order_id, product_id, quantity, user):
 def propose_repair_item(*, repair_order_id, product_id, quantity, user):
     if not user or not user.is_authenticated:
         raise PermissionDenied
-    if rol_de(user) != PerfilUsuario.Rol.MECANICO:
+    is_operativo = es_admin_operativo(user)
+    if not is_operativo and rol_de(user) != PerfilUsuario.Rol.MECANICO:
         raise PermissionDenied
 
     try:
@@ -629,7 +630,7 @@ def propose_repair_item(*, repair_order_id, product_id, quantity, user):
         )
     except OrderRepairModel.DoesNotExist as exc:
         raise ValidationError('La orden de reparación no existe.') from exc
-    if repair_order.mecanico_asignado_id != user.pk:
+    if not is_operativo and repair_order.mecanico_asignado_id != user.pk:
         raise PermissionDenied
     if repair_order.estado == 'ENTREGADO':
         raise ValidationError('No se pueden agregar repuestos a una orden entregada.')

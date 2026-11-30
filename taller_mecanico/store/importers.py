@@ -9,7 +9,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 
 from accounts.models import PerfilUsuario
-from accounts.permissions import es_admin_jefe, rol_de
+from accounts.permissions import es_admin_operativo, rol_de
 
 from .models import InventoryMovement, Product, ProductCategory, WorkshopStock
 from .services import record_inventory_movement
@@ -288,7 +288,7 @@ def _normalize_headers(header_row):
 @transaction.atomic
 def import_inventory_spreadsheet(*, uploaded_file, workshop, user, mode='add'):
     """Import products and workshop stock from a spreadsheet with full auditability."""
-    if not es_admin_jefe(user):
+    if not es_admin_operativo(user):
         raise PermissionDenied
     if mode not in ('add', 'set'):
         raise ValidationError('Modo de importación inválido.')

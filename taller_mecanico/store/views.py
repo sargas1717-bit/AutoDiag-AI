@@ -15,6 +15,7 @@ from django.views.decorators.http import require_POST
 
 from accounts.decorators import rol_requerido
 from accounts.models import PerfilUsuario
+from accounts.permissions import es_admin_jefe
 from workshop.models import OrdenFalla, Taller
 
 from .bcv import sync_bcv_rate
@@ -34,6 +35,7 @@ from .models import (
     PaymentMethod,
     Product,
     ProductCategory,
+    StoreAuditLog,
     VENEZUELA_BANKS,
     WorkshopStock,
     WorkshopTaxConfiguration,
@@ -419,7 +421,11 @@ def collect_order(request, order_id):
     return redirect('store:client_requests')
 
 
-@rol_requerido(PerfilUsuario.Rol.MECANICO)
+@rol_requerido(
+    PerfilUsuario.Rol.MECANICO,
+    PerfilUsuario.Rol.ASESOR,
+    PerfilUsuario.Rol.ADMIN,
+)
 @require_POST
 def propose_repair_product(request, repair_order_id, product_id):
     try:
@@ -779,7 +785,7 @@ def decide_client_request_item(request, order_id, item_id, decision):
     return redirect('store:client_requests')
 
 
-@rol_requerido(PerfilUsuario.Rol.ADMIN)
+@rol_requerido(PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR)
 def inventory_import(request):
     workshops = Taller.objects.filter(activo=True)
     selected_workshop = workshops.first()
@@ -817,6 +823,16 @@ def inventory_import(request):
                         f'{summary["movements_recorded"]} movimientos registrados.'
                     ),
                 )
+                StoreAuditLog.registrar(
+                    usuario=request.user,
+                    accion='Importación de inventario',
+                    detalle=(
+                        f'Sede {summary["workshop"].nombre} ({selected_mode}): '
+                        f'{summary["created_products"]} creados, '
+                        f'{summary["updated_products"]} actualizados, '
+                        f'{summary["movements_recorded"]} movimientos.'
+                    ),
+                )
 
     return render(request, 'store/inventory_import.html', {
         'title': 'Importar inventario',
@@ -827,7 +843,7 @@ def inventory_import(request):
     })
 
 
-@rol_requerido(PerfilUsuario.Rol.ADMIN)
+@rol_requerido(PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR)
 def inventory_template(request):
     content = build_inventory_template_csv()
     response = HttpResponse(content, content_type='text/csv; charset=utf-8')
@@ -835,7 +851,7 @@ def inventory_template(request):
     return response
 
 
-@rol_requerido(PerfilUsuario.Rol.ADMIN)
+@rol_requerido(PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR)
 @require_POST
 def product_image_upload(request, product_id):
     product = get_object_or_404(Product, pk=product_id)
@@ -857,6 +873,11 @@ def product_image_upload(request, product_id):
                 request,
                 f'Miniatura optimizada y asignada a {product.name} ({product.sku}).',
             )
+            StoreAuditLog.registrar(
+                usuario=request.user,
+                accion='Miniatura actualizada',
+                detalle=f'{product.name} ({product.sku})',
+            )
 
     params = []
     if workshop_id:
@@ -867,7 +888,7 @@ def product_image_upload(request, product_id):
     return redirect(f'{reverse("store:catalog")}{suffix}')
 
 
-@rol_requerido(PerfilUsuario.Rol.ADMIN)
+@rol_requerido(PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR)
 @require_POST
 def bulk_product_images(request):
     images = request.FILES.getlist('images')
@@ -897,6 +918,11 @@ def bulk_product_images(request):
             request,
             f'Se optimizaron y asignaron {updated} miniaturas por SKU.',
         )
+        StoreAuditLog.registrar(
+            usuario=request.user,
+            accion='Carga masiva de miniaturas',
+            detalle=f'{updated} miniaturas actualizadas por SKU.',
+        )
     if unmatched:
         messages.warning(
             request,
@@ -910,7 +936,7 @@ def bulk_product_images(request):
     return redirect('store:inventory_import')
 
 
-@rol_requerido(PerfilUsuario.Rol.ADMIN)
+@rol_requerido(PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR)
 def inventory_list(request):
     workshops = Taller.objects.filter(activo=True)
     requested_workshop_id = request.GET.get('workshop')
@@ -951,6 +977,11 @@ def inventory_list(request):
         'categories': ProductCategory.objects.filter(is_active=True),
         'unit_choices': Product.Unit.choices,
         'search_query': query,
+        'store_audit_logs': (
+            StoreAuditLog.objects.select_related('usuario')[:50]
+            if es_admin_jefe(request.user)
+            else []
+        ),
     })
 
 
@@ -973,6 +1004,20 @@ def _apply_inventory_row_update(*, product, workshop, name, manufacturer, catego
         field_label=f'existencia ({product.sku})',
     ).quantize(Decimal('0.001'), rounding=ROUND_HALF_UP)
 
+    cambios = []
+    if product.name != name:
+        cambios.append(f'Nombre: {product.name} -> {name}')
+    if product.manufacturer != manufacturer:
+        cambios.append(f'Fabricante: {product.manufacturer or "—"} -> {manufacturer or "—"}')
+    if product.category_id != category.pk:
+        cambios.append(f'Categoría: {product.category.name} -> {category.name}')
+    if product.sale_price != sale_price:
+        cambios.append(f'Precio: ${product.sale_price} -> ${sale_price}')
+    if product.unit != unit:
+        cambios.append(f'Unidad: {product.unit} -> {unit}')
+    if product.is_favorite != is_favorite:
+        cambios.append(f'Favorito: {"Sí" if product.is_favorite else "No"} -> {"Sí" if is_favorite else "No"}')
+
     product.name = name
     product.manufacturer = manufacturer
     product.category = category
@@ -994,6 +1039,7 @@ def _apply_inventory_row_update(*, product, workshop, name, manufacturer, catego
         workshop=workshop,
         defaults={'quantity': Decimal('0.000')},
     )
+    old_qty = stock.quantity
     delta = (new_qty - stock.quantity).quantize(
         Decimal('0.001'),
         rounding=ROUND_HALF_UP,
@@ -1006,6 +1052,7 @@ def _apply_inventory_row_update(*, product, workshop, name, manufacturer, catego
             reason='Edición rápida desde lista de inventario',
             user=user,
         )
+        cambios.append(f'Stock ({workshop.nombre}): {old_qty} -> {new_qty}')
     elif delta < 0:
         record_inventory_movement(
             stock=stock,
@@ -1014,9 +1061,17 @@ def _apply_inventory_row_update(*, product, workshop, name, manufacturer, catego
             reason='Edición rápida desde lista de inventario',
             user=user,
         )
+        cambios.append(f'Stock ({workshop.nombre}): {old_qty} -> {new_qty}')
+
+    if cambios:
+        StoreAuditLog.registrar(
+            usuario=user,
+            accion='Producto actualizado',
+            detalle=f'{product.sku} ({product.name}): ' + '; '.join(cambios),
+        )
 
 
-@rol_requerido(PerfilUsuario.Rol.ADMIN)
+@rol_requerido(PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR)
 @require_POST
 def inventory_quick_update(request, product_id):
     product = get_object_or_404(Product, pk=product_id, is_active=True)
@@ -1051,7 +1106,7 @@ def inventory_quick_update(request, product_id):
 
 
 
-@rol_requerido(PerfilUsuario.Rol.ADMIN)
+@rol_requerido(PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR)
 @require_POST
 def inventory_create(request):
     workshop_id = request.POST.get('workshop', '').strip()
@@ -1127,6 +1182,11 @@ def inventory_create(request):
             messages.error(request, error)
     else:
         messages.success(request, f'Producto {product.name} ({product.sku}) añadido al inventario.')
+        StoreAuditLog.registrar(
+            usuario=request.user,
+            accion='Producto creado',
+            detalle=f'{product.sku} ({product.name}) · Precio: ${product.sale_price} · Sede {workshop.nombre} · Stock inicial: {initial_qty}',
+        )
 
     params = [f'workshop={workshop.pk}']
     if query:
@@ -1134,7 +1194,7 @@ def inventory_create(request):
     return redirect(f'{reverse("store:inventory_list")}?{"&".join(params)}')
 
 
-@rol_requerido(PerfilUsuario.Rol.ADMIN)
+@rol_requerido(PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR)
 @require_POST
 def inventory_bulk_update(request):
     workshop_id = request.POST.get('workshop', '').strip()
@@ -1210,7 +1270,7 @@ def inventory_bulk_update(request):
     return redirect(f'{reverse("store:inventory_list")}?{"&".join(params)}')
 
 
-@rol_requerido(PerfilUsuario.Rol.ADMIN)
+@rol_requerido(PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR)
 def inventory_export(request):
     workshops = Taller.objects.filter(activo=True)
     workshop_id = request.GET.get('workshop')
@@ -1427,7 +1487,7 @@ def client_add_repair_product(request, repair_order_id, product_id):
     return redirect(f'{reverse("orden_detalle", args=[repair_order_id])}#presupuesto')
 
 
-@rol_requerido(PerfilUsuario.Rol.ADMIN)
+@rol_requerido(PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR)
 def store_settings(request):
     workshops = Taller.objects.filter(activo=True)
     if request.method == 'POST':
@@ -1460,6 +1520,11 @@ def store_settings(request):
                     messages.error(request, error)
             else:
                 messages.success(request, f'Tasa del día actualizada a {rate_val:.2f} Bs/$.')
+                StoreAuditLog.registrar(
+                    usuario=request.user,
+                    accion='Tasa BCV manual actualizada',
+                    detalle=f'{rate_val:.4f} Bs/$ (fecha {rate_date:%d/%m/%Y})',
+                )
             return redirect('store:store_settings')
 
         if action == 'sync_bcv':
@@ -1468,6 +1533,11 @@ def store_settings(request):
                 messages.success(
                     request,
                     f'Tasa {rate_obj.source} sincronizada: {rate_obj.rate_bs:.4f} Bs/$ (vigencia {rate_obj.rate_date:%d/%m/%Y}).',
+                )
+                StoreAuditLog.registrar(
+                    usuario=request.user,
+                    accion='Tasa BCV sincronizada',
+                    detalle=f'{rate_obj.source}: {rate_obj.rate_bs:.4f} Bs/$ (vigencia {rate_obj.rate_date:%d/%m/%Y})',
                 )
             else:
                 messages.error(
@@ -1504,6 +1574,11 @@ def store_settings(request):
                     messages.success(
                         request,
                         f'IVA de {workshop.nombre} actualizado a {iva_val:.2f}%.',
+                    )
+                    StoreAuditLog.registrar(
+                        usuario=request.user,
+                        accion='IVA actualizado',
+                        detalle=f'Sede {workshop.nombre}: {iva_val:.2f}%',
                     )
             return redirect('store:store_settings')
 
@@ -1566,6 +1641,11 @@ def store_settings(request):
                         is_active=True,
                     )
                     messages.success(request, f'Cuenta "{acc.title}" agregada.')
+                    StoreAuditLog.registrar(
+                        usuario=request.user,
+                        accion='Cuenta de pago agregada',
+                        detalle=f'{acc.get_method_display()} · {acc.title}',
+                    )
             return redirect('store:store_settings')
 
 
@@ -1588,16 +1668,26 @@ def store_settings(request):
         'payment_methods': PaymentMethod.choices,
         'venezuela_banks': VENEZUELA_BANKS,
         'account_types': CompanyPaymentAccount.AccountType.choices,
+        'store_audit_logs': (
+            StoreAuditLog.objects.select_related('usuario')[:50]
+            if es_admin_jefe(request.user)
+            else []
+        ),
     })
 
 
-@rol_requerido(PerfilUsuario.Rol.ADMIN)
+@rol_requerido(PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR)
 @require_POST
 def store_account_toggle(request, account_id):
     account = get_object_or_404(CompanyPaymentAccount, pk=account_id)
     account.is_active = not account.is_active
     account.save(update_fields=['is_active'])
     messages.success(request, f'Cuenta "{account.title}" actualizada.')
+    StoreAuditLog.registrar(
+        usuario=request.user,
+        accion='Cuenta de pago actualizada',
+        detalle=f'{account.title}: {"Activa" if account.is_active else "Inactiva"}',
+    )
     return redirect('store:store_settings')
 
 

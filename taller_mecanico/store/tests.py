@@ -399,7 +399,7 @@ class InventoryMovementServiceTests(TestCase):
         self.assertEqual(InventoryMovement.objects.count(), 1)
 
     def test_only_admin_can_create_manual_stock_movements(self):
-        for user in (self.advisor, self.mechanic):
+        for user in (self.mechanic, self.client_user):
             for movement_type in (
                 InventoryMovement.MovementType.RECEIPT,
                 InventoryMovement.MovementType.ADJUSTMENT_OUT,
@@ -1304,7 +1304,7 @@ class StoreSpreadsheetImportTests(TestCase):
             PerfilUsuario.objects.update_or_create(user=user, defaults={'rol': role})
 
     def test_only_admin_can_access_import_and_template(self):
-        for user in (self.advisor, self.mechanic, self.client_user):
+        for user in (self.mechanic, self.client_user):
             with self.subTest(role=user.perfil.rol):
                 self.client.force_login(user)
                 self.assertEqual(
@@ -1316,11 +1316,13 @@ class StoreSpreadsheetImportTests(TestCase):
                     403,
                 )
 
-        self.client.force_login(self.admin)
-        self.assertEqual(
-            self.client.get(reverse('store:inventory_import')).status_code,
-            200,
-        )
+        for staff_user in (self.admin, self.advisor):
+            with self.subTest(role=staff_user.perfil.rol):
+                self.client.force_login(staff_user)
+                self.assertEqual(
+                    self.client.get(reverse('store:inventory_import')).status_code,
+                    200,
+                )
         template_resp = self.client.get(reverse('store:inventory_template'))
         self.assertEqual(template_resp.status_code, 200)
         body = template_resp.content.decode('utf-8-sig')
@@ -1489,7 +1491,7 @@ class StoreProductThumbnailTests(TestCase):
         from django.core.files.uploadedfile import SimpleUploadedFile
 
         png = self._make_png_bytes((200, 200))
-        for user in (self.advisor, self.mechanic, self.client_user):
+        for user in (self.mechanic, self.client_user):
             with self.subTest(role=user.perfil.rol):
                 self.client.force_login(user)
                 self.assertEqual(
@@ -1573,7 +1575,7 @@ class StoreInventoryListAndBackupTests(TestCase):
             PerfilUsuario.objects.update_or_create(user=user, defaults={'rol': role})
 
     def test_only_admin_can_access_inventory_list_edit_and_export(self):
-        for user in (self.advisor, self.mechanic, self.client_user):
+        for user in (self.mechanic, self.client_user):
             with self.subTest(role=user.perfil.rol):
                 self.client.force_login(user)
                 self.assertEqual(
@@ -1636,7 +1638,7 @@ class StoreInventoryListAndBackupTests(TestCase):
         self.assertIn('ACE-15W40-01;Aceite Helix HX5 15W-40;Shell Helix;Filtros;14,75;litro;25,000;si', csv_text)
 
     def test_admin_can_create_and_bulk_update_or_deactivate_inventory(self):
-        self.client.force_login(self.advisor)
+        self.client.force_login(self.mechanic)
         self.assertEqual(
             self.client.post(
                 reverse('store:inventory_create'),
@@ -1652,7 +1654,34 @@ class StoreInventoryListAndBackupTests(TestCase):
             403,
         )
 
+        # ASESOR puede gestionar inventario y sus cambios quedan auditados para ADMIN
+        from .models import StoreAuditLog
+
+        self.client.force_login(self.advisor)
+        advisor_list = self.client.get(reverse('store:inventory_list'))
+        self.assertEqual(advisor_list.status_code, 200)
+        self.assertNotContains(advisor_list, 'Registro de cambios en tienda e inventario')
+        advisor_edit = self.client.post(
+            reverse('store:inventory_quick_update', args=[self.product.pk]),
+            {
+                'workshop': self.workshop.pk,
+                'name': self.product.name,
+                'manufacturer': self.product.manufacturer,
+                'category': self.cat1.pk,
+                'sale_price': '19,99',
+                'unit': self.product.unit,
+                'quantity': '10,000',
+            },
+        )
+        self.assertEqual(advisor_edit.status_code, 302)
+        audit = StoreAuditLog.objects.filter(usuario=self.advisor).first()
+        self.assertIsNotNone(audit)
+        self.assertIn('$19.99', audit.detalle)
+
         self.client.force_login(self.admin)
+        admin_list = self.client.get(reverse('store:inventory_list'))
+        self.assertContains(admin_list, 'Registro de cambios en tienda e inventario')
+        self.assertContains(admin_list, '$19.99')
         create_resp = self.client.post(
             reverse('store:inventory_create'),
             {
@@ -1941,10 +1970,15 @@ class StoreBillingPaymentsAndInvoicesTests(TestCase):
     def test_exchange_rate_company_accounts_client_reported_payment_and_dashboard(self):
         from .models import CompanyPaymentAccount, ExchangeRate, PaymentMethod
 
-        self.client.force_login(self.advisor)
+        self.client.force_login(self.mechanic)
         self.assertEqual(
             self.client.get(reverse('store:store_settings')).status_code,
             403,
+        )
+        self.client.force_login(self.advisor)
+        self.assertEqual(
+            self.client.get(reverse('store:store_settings')).status_code,
+            200,
         )
 
         # ADMIN configures daily rate (45.00 Bs/$) and Pago Movil account

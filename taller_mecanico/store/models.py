@@ -749,3 +749,36 @@ class CompanyPaymentAccount(models.Model):
     def __str__(self):
         scope = self.workshop.nombre if self.workshop_id else 'Todas las sedes'
         return f'{self.get_method_display()} - {self.title} ({scope})'
+
+
+class StoreAuditLog(models.Model):
+    """Registro de auditoría de cambios en tienda, precios, inventario y configuración."""
+
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='store_audit_logs',
+        verbose_name='Usuario',
+    )
+    accion = models.CharField('Acción', max_length=120)
+    detalle = models.TextField('Detalle', blank=True)
+    creado_en = models.DateTimeField('Fecha', auto_now_add=True)
+
+    class Meta:
+        ordering = ['-creado_en', '-pk']
+        verbose_name = 'Auditoría de tienda'
+        verbose_name_plural = 'Auditoría de tienda'
+
+    @classmethod
+    def registrar(cls, *, usuario, accion, detalle=''):
+        return cls.objects.create(
+            usuario=usuario if getattr(usuario, 'is_authenticated', False) else None,
+            accion=accion[:120],
+            detalle=detalle,
+        )
+
+    def __str__(self):
+        actor = self.usuario.get_username() if self.usuario_id else 'Sistema'
+        return f'{self.accion} · {actor}'

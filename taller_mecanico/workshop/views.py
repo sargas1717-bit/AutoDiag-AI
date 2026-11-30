@@ -258,7 +258,7 @@ def orden_detalle(request, orden_id):
     ]
     repair_products = []
     puede_proponer_repuesto = (
-        tecnico_asignado
+        (tecnico_asignado or admin_operativo)
         and orden.estado != 'ENTREGADO'
     )
     puede_agregar_repuesto_cliente = (

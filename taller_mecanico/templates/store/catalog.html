@@ -81,7 +81,7 @@
                                         Agregar al carrito
                                     </button>
                                 </form>
-                            {% elif es_admin_jefe %}
+                            {% elif es_admin_operativo %}
                                 <form method="post" action="{% url 'store:product_image_upload' product.pk %}" enctype="multipart/form-data" class="store-thumb-form">
                                     {% csrf_token %}
                                     <input type="hidden" name="workshop" value="{{ selected_workshop.pk }}">
@@ -119,7 +119,7 @@
                                 <p>{{ product.manufacturer|default:"Fabricante sin especificar" }}</p>
                                 <p class="store-product-meta">{{ product.category.name }} · SKU {{ product.sku }}</p>
                                 <strong>{{ product.sale_price|usd_bs:exchange_rate }}</strong>
-                                {% if rol_actual == "ADMIN" %}
+                                {% if es_admin_operativo %}
                                     <form method="post" action="{% url 'store:product_image_upload' product.pk %}" enctype="multipart/form-data" class="store-thumb-form">
                                         {% csrf_token %}
                                         <input type="hidden" name="workshop" value="{{ selected_workshop.pk }}">
