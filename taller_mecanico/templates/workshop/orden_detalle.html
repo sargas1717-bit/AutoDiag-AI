@@ -1,12 +1,17 @@
 {% extends 'base.html' %}
-{% load store_extras %}
+{% load store_extras workshop_extras %}
 
 {% block title %}{{ title }}{% endblock %}
 
 {% block content %}
 <div class="panel">
     <span class="eyebrow">Orden de trabajo</span>
-    <h1>{{ orden.codigo_orden }} · {{ orden.vehiculo }}</h1>
+    <h1 class="car-brand-inline">
+        {% with logo=orden.vehiculo.marca|brand_logo_url %}
+            {% if logo %}<img src="{{ logo }}" alt="{{ orden.vehiculo.marca }}" class="car-brand-logo car-brand-logo-lg">{% endif %}
+        {% endwith %}
+        <span>{{ orden.codigo_orden }} · {{ orden.vehiculo }}</span>
+    </h1>
     <p class="subtitle">
         Ticket {{ orden.ticket }} · Estado actual:
         <span class="status {% if orden.estado == 'ESPERA_REPUESTO' %}warning{% elif orden.estado == 'PRE_DIAGNOSTICO' %}danger{% endif %}">
@@ -49,7 +54,13 @@
                         {% if orden.cliente_id %}<span>Correo</span><strong>{{ orden.cliente.email|default:"—" }}</strong>{% endif %}
                         <span>Vehículo</span><strong>{{ orden.vehiculo }}</strong>
                         <span>Placa</span><strong>{{ orden.vehiculo.placa }}</strong>
-                        <span>Marca / Modelo</span><strong>{{ orden.vehiculo.marca }} {{ orden.vehiculo.modelo }}</strong>
+                        <span>Marca / Modelo</span>
+                        <strong class="car-brand-inline">
+                            {% with logo=orden.vehiculo.marca|brand_logo_url %}
+                                {% if logo %}<img src="{{ logo }}" alt="{{ orden.vehiculo.marca }}" class="car-brand-logo" loading="lazy">{% endif %}
+                            {% endwith %}
+                            <span>{{ orden.vehiculo.marca }} {{ orden.vehiculo.modelo }}</span>
+                        </strong>
                         <span>Año / Motor</span><strong>{{ orden.vehiculo.anio }} · {{ orden.vehiculo.motor|default:"—" }}</strong>
                         <span>Color</span><strong>{{ orden.vehiculo.color|default:"—" }}</strong>
                         <span>Kilometraje</span><strong>{{ orden.kilometraje_ingreso }} km</strong>

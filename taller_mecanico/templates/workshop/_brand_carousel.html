@@ -1,0 +1,78 @@
+{% load workshop_extras %}
+{% random_brand_logos 36 as brand_logos %}
+{% if brand_logos %}
+<section class="brand-carousel-wrap" aria-label="Marcas atendidas">
+    <p class="brand-carousel-title">Marcas compatibles y atendidas en el taller</p>
+    <div class="brand-carousel">
+        <div class="brand-carousel-track">
+            {% for brand in brand_logos %}
+                <span class="brand-carousel-item" title="{{ brand.name }}">
+                    <img src="{{ brand.url }}" alt="{{ brand.name }}" loading="lazy">
+                </span>
+            {% endfor %}
+            {% for brand in brand_logos %}
+                <span class="brand-carousel-item" aria-hidden="true">
+                    <img src="{{ brand.url }}" alt="" loading="lazy">
+                </span>
+            {% endfor %}
+        </div>
+    </div>
+</section>
+
+<style>
+    .brand-carousel-wrap {
+        margin-top: 24px;
+        padding: 14px 16px;
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        background: var(--panel);
+        overflow: hidden;
+    }
+    .brand-carousel-title {
+        margin: 0 0 10px;
+        text-align: center;
+        font-size: 0.78rem;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--muted);
+        font-weight: 700;
+    }
+    .brand-carousel {
+        overflow: hidden;
+        mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent);
+        -webkit-mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent);
+    }
+    .brand-carousel-track {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        width: max-content;
+        animation: brand-marquee 48s linear infinite;
+    }
+    .brand-carousel-wrap:hover .brand-carousel-track {
+        animation-play-state: paused;
+    }
+    .brand-carousel-item {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 54px;
+        height: 42px;
+        padding: 5px;
+        border-radius: 10px;
+        background: rgba(255, 255, 255, 0.94);
+        border: 1px solid rgba(15, 23, 42, 0.12);
+        flex-shrink: 0;
+    }
+    .brand-carousel-item img {
+        max-width: 100%;
+        max-height: 100%;
+        object-fit: contain;
+        display: block;
+    }
+    @keyframes brand-marquee {
+        from { transform: translateX(0); }
+        to { transform: translateX(-50%); }
+    }
+</style>
+{% endif %}

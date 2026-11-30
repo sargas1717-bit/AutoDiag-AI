@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load workshop_extras %}
 
 {% block title %}{{ title }}{% endblock %}
 
@@ -69,8 +70,15 @@
                             {% if orden.es_walkin %}<span class="status warning">walk-in</span>{% endif %}
                         </td>
                         <td>
-                            {{ orden.vehiculo.placa }}<br>
-                            <span class="subtitle">{{ orden.vehiculo.marca }} {{ orden.vehiculo.modelo }} {{ orden.vehiculo.anio }}</span>
+                            <div class="car-brand-inline">
+                                {% with logo=orden.vehiculo.marca|brand_logo_url %}
+                                    {% if logo %}<img src="{{ logo }}" alt="{{ orden.vehiculo.marca }}" class="car-brand-logo" loading="lazy">{% endif %}
+                                {% endwith %}
+                                <div>
+                                    {{ orden.vehiculo.placa }}<br>
+                                    <span class="subtitle">{{ orden.vehiculo.marca }} {{ orden.vehiculo.modelo }} {{ orden.vehiculo.anio }}</span>
+                                </div>
+                            </div>
                         </td>
                         <td>
                             <span class="status {% if orden.estado == 'ESPERA_REPUESTO' %}warning{% elif orden.estado == 'PRE_DIAGNOSTICO' %}danger{% endif %}">

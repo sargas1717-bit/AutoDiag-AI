@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load workshop_extras %}
 
 {% block title %}{{ title }}{% endblock %}
 
@@ -47,7 +48,14 @@
                 {% for orden in ordenes %}
                     <tr>
                         <td>{{ orden.codigo_orden }}</td>
-                        <td>{{ orden.vehiculo }}</td>
+                        <td>
+                            <span class="car-brand-inline">
+                                {% with logo=orden.vehiculo.marca|brand_logo_url %}
+                                    {% if logo %}<img src="{{ logo }}" alt="{{ orden.vehiculo.marca }}" class="car-brand-logo" loading="lazy">{% endif %}
+                                {% endwith %}
+                                <span>{{ orden.vehiculo }}</span>
+                            </span>
+                        </td>
                         <td><span class="status">{{ orden.get_estado_display }}</span></td>
                         <td>{{ orden.creado_en|date:'d/m/Y' }}</td>
                         <td>

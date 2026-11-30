@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load store_extras %}
+{% load store_extras workshop_extras %}
 
 {% block title %}{{ title }}{% endblock %}
 
@@ -110,7 +110,14 @@
                     <tr>
                         <td>{{ orden.codigo_orden }}</td>
                         <td>{{ orden.cliente_efectivo }}{% if orden.es_walkin %} <span class="status warning">walk-in</span>{% endif %}</td>
-                        <td>{{ orden.vehiculo }}</td>
+                        <td>
+                            <span class="car-brand-inline">
+                                {% with logo=orden.vehiculo.marca|brand_logo_url %}
+                                    {% if logo %}<img src="{{ logo }}" alt="{{ orden.vehiculo.marca }}" class="car-brand-logo" loading="lazy">{% endif %}
+                                {% endwith %}
+                                <span>{{ orden.vehiculo }}</span>
+                            </span>
+                        </td>
                         <td>{{ orden.get_estado_display }}</td>
                         <td>{% if orden.mecanico_asignado %}{{ orden.mecanico_asignado.get_username }}{% else %}—{% endif %}</td>
                         <td><a href="{% url 'orden_detalle' orden.pk %}">Abrir</a></td>
