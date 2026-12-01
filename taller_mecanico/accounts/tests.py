@@ -621,8 +621,31 @@ class AdminSistemaAndRecoveryTests(TestCase):
         self.client.force_login(self.admin_sistema)
         users_resp = self.client.get(reverse('gestionar_usuarios'))
         self.assertContains(users_resp, f'form="form-actualizar-{self.cliente.pk}"')
+        self.assertContains(users_resp, f'@{self.cliente.username}')
 
+        # ADMIN_SISTEMA resets password and user can log in with email or username
+        self.client.post(reverse('gestionar_usuarios'), {
+            'accion': 'reset_password',
+            'usuario_id': self.cliente.pk,
+            'nueva_clave': 'NuevaClave2026',
+        })
         self.client.logout()
+        login_email = self.client.post(reverse('login'), {
+            'username': self.cliente.email.upper(),
+            'password': 'NuevaClave2026',
+        })
+        self.assertEqual(login_email.status_code, 302)
+        self.client.logout()
+
+        # CustomPasswordResetForm calls configured SMTP connection and handles errors gracefully
+        with patch('accounts.system_views.EmailMultiAlternatives.send', return_value=1) as mock_send:
+            reset_ok = self.client.post(
+                reverse('password_reset'),
+                {'email': self.cliente.email},
+            )
+            self.assertEqual(reset_ok.status_code, 302)
+            self.assertEqual(mock_send.call_count, 1)
+
         with patch('accounts.system_views.EmailMultiAlternatives.send', side_effect=OSError('SMTP blocked')):
             reset_post = self.client.post(
                 reverse('password_reset'),

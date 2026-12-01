@@ -1,6 +1,7 @@
 import yaml
 from django.conf import settings
 from django.contrib import messages
+from django.contrib.auth import forms as auth_forms
 from django.contrib.auth import views as auth_views
 from django.core.mail import EmailMultiAlternatives
 from django.shortcuts import redirect, render
@@ -138,12 +139,8 @@ def configurar_sistema(request):
     })
 
 
-class CustomPasswordResetView(auth_views.PasswordResetView):
+class CustomPasswordResetForm(auth_forms.PasswordResetForm):
     """Send password reset emails using the Gmail/SMTP settings configured by ADMIN_SISTEMA."""
-
-    template_name = 'registration/password_reset_form.html'
-    email_template_name = 'registration/password_reset_email.html'
-    subject_template_name = 'registration/password_reset_subject.txt'
 
     def send_mail(
         self,
@@ -169,11 +166,24 @@ class CustomPasswordResetView(auth_views.PasswordResetView):
         if html_email_template_name is not None:
             html_email = loader.render_to_string(html_email_template_name, context)
             email_message.attach_alternative(html_email, 'text/html')
+        email_message.send(fail_silently=False)
+
+
+class CustomPasswordResetView(auth_views.PasswordResetView):
+    """Password reset view wired to CustomPasswordResetForm with safe SMTP error handling."""
+
+    form_class = CustomPasswordResetForm
+    template_name = 'registration/password_reset_form.html'
+    email_template_name = 'registration/password_reset_email.html'
+    subject_template_name = 'registration/password_reset_subject.txt'
+
+    def form_valid(self, form):
         try:
-            email_message.send(fail_silently=False)
+            return super().form_valid(form)
         except Exception as exc:
             messages.error(
                 self.request,
                 f'No se pudo enviar el correo de recuperación ({exc}). '
                 'Verifica la configuración SMTP o solicita al Admin de Sistema restablecer tu clave.',
             )
+            return redirect('password_reset')
