@@ -954,6 +954,7 @@
                                 {% if es_admin_sistema %}
                                     <a href="{% url 'configurar_sistema' %}">Sistema, APIs y Gmail</a>
                                 {% endif %}
+                                <a href="{% url 'password_change' %}">Cambiar mi contraseña</a>
                             </div>
                         </details>
                     {% else %}
@@ -984,8 +985,7 @@
                         </svg>
                         Tienda
                     </a>
-                    <span class="nav-user">{{ user.get_username }} · {{ rol_display }}</span>
-                    <a href="{% url 'password_change' %}" class="{% if 'password_change' in request.resolver_match.url_name|default:'' %}is-active{% endif %}" title="Cambiar mi contraseña">Mi clave</a>
+                    <a href="{% url 'password_change' %}" class="nav-user-link" title="Cambiar mi contraseña">{{ user.get_username }} · {{ rol_display }}</a>
                     <form method="post" action="{% url 'logout' %}" class="logout-form">
                         {% csrf_token %}
                         <button type="submit" class="nav-logout">Cerrar sesión</button>
@@ -1090,11 +1090,36 @@
         }
         .qr-lightbox-close:hover { background: #dc2626; }
         .nav .nav-store-cta {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            height: 38px;
+            padding: 0 14px;
+            border-radius: 10px;
+            font-size: 0.88rem;
+            font-weight: 700;
+            line-height: 1;
+            text-decoration: none;
             background: linear-gradient(135deg, rgba(245, 158, 11, 0.24), rgba(217, 119, 6, 0.28));
             border: 1px solid rgba(251, 191, 36, 0.65);
             color: #fde68a;
-            font-weight: 700;
             animation: storePulse 2.4s ease-in-out infinite;
+        }
+        .nav .nav-user-link {
+            color: var(--muted);
+            font-size: 0.85rem;
+            font-weight: 600;
+            text-decoration: none;
+            padding: 6px 10px;
+            border-radius: 8px;
+            background: transparent;
+            border: 0;
+        }
+        .nav .nav-user-link:hover {
+            color: #f8fafc;
+            background: rgba(148, 163, 184, 0.12);
+            border-color: transparent;
         }
         .nav .nav-store-cta:hover,
         .nav .nav-store-cta.is-active {
