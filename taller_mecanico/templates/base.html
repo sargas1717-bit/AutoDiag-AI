@@ -934,9 +934,6 @@
 
         <nav class="nav">
             <a href="{% url 'home' %}" class="{% if request.resolver_match.url_name == 'home' %}is-active{% endif %}">Inicio</a>
-            <a href="{% url 'store:catalog' %}" class="{% if request.resolver_match.namespace == 'store' %}is-active{% endif %}" title="Tienda">
-                Tienda
-            </a>
             {% if user.is_authenticated %}
                 <a href="{% url 'dashboard' %}" class="{% if 'dashboard' in request.resolver_match.url_name|default:'' %}is-active{% endif %}">Panel</a>
                 {% if es_admin_operativo %}
@@ -979,6 +976,14 @@
                     {% endif %}
                 {% endif %}
                 <div class="nav-right">
+                    <a href="{% url 'store:catalog' %}" class="nav-store-cta {% if request.resolver_match.namespace == 'store' %}is-active{% endif %}" title="Ir a la tienda">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:16px;height:16px;">
+                            <path d="M3 9l1.5-5h15L21 9" />
+                            <path d="M4 9v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9" />
+                            <path d="M9 20v-6h6v6" />
+                        </svg>
+                        Tienda
+                    </a>
                     <span class="nav-user">{{ user.get_username }} · {{ rol_display }}</span>
                     <form method="post" action="{% url 'logout' %}" class="logout-form">
                         {% csrf_token %}
@@ -988,6 +993,16 @@
             {% else %}
                 <a href="{% url 'login' %}">Ingresar</a>
                 <a href="{% url 'registro' %}">Registrarme</a>
+                <div class="nav-right">
+                    <a href="{% url 'store:catalog' %}" class="nav-store-cta {% if request.resolver_match.namespace == 'store' %}is-active{% endif %}" title="Ir a la tienda">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:16px;height:16px;">
+                            <path d="M3 9l1.5-5h15L21 9" />
+                            <path d="M4 9v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9" />
+                            <path d="M9 20v-6h6v6" />
+                        </svg>
+                        Tienda
+                    </a>
+                </div>
             {% endif %}
         </nav>
 
@@ -1073,6 +1088,30 @@
             justify-content: center;
         }
         .qr-lightbox-close:hover { background: #dc2626; }
+        .nav .nav-store-cta {
+            background: linear-gradient(135deg, rgba(245, 158, 11, 0.24), rgba(217, 119, 6, 0.28));
+            border: 1px solid rgba(251, 191, 36, 0.65);
+            color: #fde68a;
+            font-weight: 700;
+            animation: storePulse 2.4s ease-in-out infinite;
+        }
+        .nav .nav-store-cta:hover,
+        .nav .nav-store-cta.is-active {
+            background: linear-gradient(135deg, var(--primary), var(--primary-strong));
+            color: #111827;
+            border-color: transparent;
+            animation: none;
+        }
+        @keyframes storePulse {
+            0%, 100% {
+                box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.45);
+                transform: translateY(0);
+            }
+            50% {
+                box-shadow: 0 0 14px 2px rgba(245, 158, 11, 0.4);
+                transform: translateY(-1px);
+            }
+        }
     </style>
     <script>
         (function () {
