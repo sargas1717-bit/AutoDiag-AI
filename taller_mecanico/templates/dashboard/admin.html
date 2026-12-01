@@ -6,8 +6,16 @@
 {% block content %}
 <div class="hero">
     <div>
-        <span class="eyebrow">Administración del taller</span>
-        <h1>Panel operativo</h1>
+        {% if es_admin_sistema %}
+            <span class="eyebrow">Administración de Sistema</span>
+            <h1>Panel de Sistema</h1>
+        {% elif es_admin_jefe %}
+            <span class="eyebrow">Administración del Negocio</span>
+            <h1>Panel del Taller</h1>
+        {% else %}
+            <span class="eyebrow">Atención y Ventas</span>
+            <h1>Panel de Asesor</h1>
+        {% endif %}
         <p class="subtitle">Controla órdenes, asigna mecánicos y da seguimiento al flujo del taller.</p>
         <div class="button-row">
             <a class="btn primary" href="{% url 'orden_nueva' %}">Nueva orden</a>
@@ -16,7 +24,13 @@
         </div>
     </div>
     <div class="panel">
-        <span class="badge">Vista administrador / asesor</span>
+        {% if es_admin_sistema %}
+            <span class="badge">Admin de Sistema (Soporte y APIs)</span>
+        {% elif es_admin_jefe %}
+            <span class="badge">Admin del Negocio</span>
+        {% else %}
+            <span class="badge">Vista Asesor</span>
+        {% endif %}
         <ul style="margin: 18px 0 0; padding-left: 18px; line-height: 1.8;">
             <li>Órdenes de clientes registrados y walk-in</li>
             <li>Asignación de mecánicos</li>
