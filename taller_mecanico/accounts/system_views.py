@@ -169,4 +169,11 @@ class CustomPasswordResetView(auth_views.PasswordResetView):
         if html_email_template_name is not None:
             html_email = loader.render_to_string(html_email_template_name, context)
             email_message.attach_alternative(html_email, 'text/html')
-        email_message.send()
+        try:
+            email_message.send(fail_silently=False)
+        except Exception as exc:
+            messages.error(
+                self.request,
+                f'No se pudo enviar el correo de recuperación ({exc}). '
+                'Verifica la configuración SMTP o solicita al Admin de Sistema restablecer tu clave.',
+            )

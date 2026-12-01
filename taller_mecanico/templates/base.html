@@ -985,6 +985,7 @@
                         Tienda
                     </a>
                     <span class="nav-user">{{ user.get_username }} · {{ rol_display }}</span>
+                    <a href="{% url 'password_change' %}" class="{% if 'password_change' in request.resolver_match.url_name|default:'' %}is-active{% endif %}" title="Cambiar mi contraseña">Mi clave</a>
                     <form method="post" action="{% url 'logout' %}" class="logout-form">
                         {% csrf_token %}
                         <button type="submit" class="nav-logout">Cerrar sesión</button>

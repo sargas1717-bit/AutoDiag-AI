@@ -56,22 +56,22 @@
                         <td>{{ usuario.get_full_name|default:usuario.get_username }}</td>
                         <td>{{ usuario.email|default:'—' }}</td>
                         <td>
-                            <form method="post" class="inline-form">
-                                {% csrf_token %}
-                                <input type="hidden" name="accion" value="actualizar">
-                                <input type="hidden" name="usuario_id" value="{{ usuario.pk }}">
-                                <select name="rol" aria-label="Puesto de {{ usuario.username }}">
-                                    {% for valor, etiqueta in roles %}
-                                        <option value="{{ valor }}" {% if usuario.perfil.rol == valor %}selected{% endif %}>{{ etiqueta }}</option>
-                                    {% endfor %}
-                                </select>
+                            <select name="rol" form="form-actualizar-{{ usuario.pk }}" aria-label="Puesto de {{ usuario.username }}">
+                                {% for valor, etiqueta in roles %}
+                                    <option value="{{ valor }}" {% if usuario.perfil.rol == valor %}selected{% endif %}>{{ etiqueta }}</option>
+                                {% endfor %}
+                            </select>
                         </td>
-                        <td><input type="text" name="telefono" value="{{ usuario.perfil.telefono }}" maxlength="30" aria-label="Teléfono"></td>
-                        <td><input type="text" name="especialidad" value="{{ usuario.perfil.especialidad }}" maxlength="100" aria-label="Especialidad"></td>
+                        <td><input type="text" name="telefono" form="form-actualizar-{{ usuario.pk }}" value="{{ usuario.perfil.telefono }}" maxlength="30" aria-label="Teléfono"></td>
+                        <td><input type="text" name="especialidad" form="form-actualizar-{{ usuario.pk }}" value="{{ usuario.perfil.especialidad }}" maxlength="100" aria-label="Especialidad"></td>
                         <td>
                             <div class="actions">
-                                <button class="link-button" type="submit">Guardar</button>
-                            </form>
+                                <form id="form-actualizar-{{ usuario.pk }}" method="post" class="inline-form" style="margin-top: 0;">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="accion" value="actualizar">
+                                    <input type="hidden" name="usuario_id" value="{{ usuario.pk }}">
+                                    <button class="link-button" type="submit">Guardar</button>
+                                </form>
                                 {% if es_admin_sistema and usuario.pk != user.pk %}
                                     <form method="post" class="inline-form" style="margin-top: 0;">
                                         {% csrf_token %}

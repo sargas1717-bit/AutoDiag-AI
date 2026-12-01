@@ -609,3 +609,23 @@ class AdminSistemaAndRecoveryTests(TestCase):
         self.assertEqual(reg_resp.status_code, 302)
         nuevo_dueno = User.objects.get(username='dueno_nuevo')
         self.assertEqual(nuevo_dueno.perfil.rol, PerfilUsuario.Rol.ADMIN)
+
+    def test_authenticated_users_see_password_change_and_reset_handles_smtp_errors(self):
+        from unittest.mock import patch
+
+        self.client.force_login(self.cliente)
+        dash_resp = self.client.get(reverse('dashboard'), follow=True)
+        self.assertContains(dash_resp, reverse('password_change'))
+        self.assertEqual(self.client.get(reverse('password_change')).status_code, 200)
+
+        self.client.force_login(self.admin_sistema)
+        users_resp = self.client.get(reverse('gestionar_usuarios'))
+        self.assertContains(users_resp, f'form="form-actualizar-{self.cliente.pk}"')
+
+        self.client.logout()
+        with patch('accounts.system_views.EmailMultiAlternatives.send', side_effect=OSError('SMTP blocked')):
+            reset_post = self.client.post(
+                reverse('password_reset'),
+                {'email': self.cliente.email},
+            )
+            self.assertEqual(reset_post.status_code, 302)
