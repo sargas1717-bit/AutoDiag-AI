@@ -934,16 +934,11 @@
 
         <nav class="nav">
             <a href="{% url 'home' %}" class="{% if request.resolver_match.url_name == 'home' %}is-active{% endif %}">Inicio</a>
+            <a href="{% url 'store:catalog' %}" class="{% if request.resolver_match.namespace == 'store' %}is-active{% endif %}" title="Tienda">
+                Tienda
+            </a>
             {% if user.is_authenticated %}
                 <a href="{% url 'dashboard' %}" class="{% if 'dashboard' in request.resolver_match.url_name|default:'' %}is-active{% endif %}">Panel</a>
-                <a href="{% url 'store:catalog' %}" class="nav-icon-link {% if request.resolver_match.namespace == 'store' %}is-active{% endif %}" title="Tienda" aria-label="Tienda">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M3 9l1.5-5h15L21 9" />
-                        <path d="M4 9v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9" />
-                        <path d="M9 20v-6h6v6" />
-                        <path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0" />
-                    </svg>
-                </a>
                 {% if es_admin_operativo %}
                     {% if es_admin_jefe %}
                         <details class="nav-group">
@@ -1012,6 +1007,73 @@
             © 2026 AutoDiag AI · Sistema de taller mecánico con IA
         </footer>
     </div>
+
+    <div id="qr-lightbox" class="qr-lightbox" hidden role="dialog" aria-modal="true" aria-label="Código QR ampliado">
+        <div class="qr-lightbox-card">
+            <button type="button" id="qr-lightbox-close" class="qr-lightbox-close" aria-label="Cerrar">&times;</button>
+            <img id="qr-lightbox-img" src="" alt="QR ampliado">
+            <p id="qr-lightbox-caption" class="help" style="margin: 10px 0 0; text-align: center; color: #334155;"></p>
+        </div>
+    </div>
+    <style>
+        .qr-zoomable {
+            cursor: zoom-in;
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+        .qr-zoomable:hover {
+            transform: scale(1.03);
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+        }
+        .qr-lightbox {
+            position: fixed;
+            inset: 0;
+            z-index: 9999;
+            background: rgba(2, 6, 23, 0.82);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            backdrop-filter: blur(4px);
+        }
+        .qr-lightbox[hidden] { display: none !important; }
+        .qr-lightbox-card {
+            position: relative;
+            background: #ffffff;
+            border-radius: 18px;
+            padding: 28px 24px 20px;
+            max-width: 92vw;
+            max-height: 90vh;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+            text-align: center;
+        }
+        .qr-lightbox-card img {
+            display: block;
+            max-width: min(380px, 80vw);
+            max-height: 70vh;
+            width: auto;
+            height: auto;
+            margin: 0 auto;
+            border-radius: 10px;
+        }
+        .qr-lightbox-close {
+            position: absolute;
+            top: 8px;
+            right: 10px;
+            width: 34px;
+            height: 34px;
+            border: 0;
+            border-radius: 999px;
+            background: #0f172a;
+            color: #ffffff;
+            font-size: 1.35rem;
+            line-height: 1;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .qr-lightbox-close:hover { background: #dc2626; }
+    </style>
     <script>
         (function () {
             const btn = document.getElementById('theme-toggle');
@@ -1058,6 +1120,39 @@
             document.addEventListener('keydown', function (event) {
                 if (event.key === 'Escape') {
                     groups.forEach(function (group) { group.open = false; });
+                }
+            });
+        })();
+
+        (function () {
+            const modal = document.getElementById('qr-lightbox');
+            const modalImg = document.getElementById('qr-lightbox-img');
+            const modalCaption = document.getElementById('qr-lightbox-caption');
+            const closeBtn = document.getElementById('qr-lightbox-close');
+            if (!modal || !modalImg) return;
+
+            function closeModal() {
+                modal.hidden = true;
+                modalImg.src = '';
+            }
+
+            document.addEventListener('click', function (event) {
+                const target = event.target.closest('.qr-zoomable');
+                if (target) {
+                    modalImg.src = target.src;
+                    modalImg.alt = target.alt || 'QR ampliado';
+                    if (modalCaption) modalCaption.textContent = target.alt || '';
+                    modal.hidden = false;
+                    return;
+                }
+                if (event.target === modal || event.target === closeBtn) {
+                    closeModal();
+                }
+            });
+
+            document.addEventListener('keydown', function (event) {
+                if (event.key === 'Escape' && !modal.hidden) {
+                    closeModal();
                 }
             });
         })();

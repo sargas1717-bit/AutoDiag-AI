@@ -63,12 +63,6 @@ from .services import (
 )
 
 
-@rol_requerido(
-    PerfilUsuario.Rol.ADMIN,
-    PerfilUsuario.Rol.ASESOR,
-    PerfilUsuario.Rol.MECANICO,
-    PerfilUsuario.Rol.CLIENTE,
-)
 def catalog(request):
     workshops = Taller.objects.filter(activo=True)
     requested_workshop_id = request.GET.get('workshop')

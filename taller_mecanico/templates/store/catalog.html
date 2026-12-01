@@ -59,7 +59,11 @@
                             {% else %}
                                 <span>Sin imagen</span>
                             {% endif %}
-                            <span class="store-stock">{{ product.selected_stock }} {{ product.get_unit_display }}</span>
+                            {% if es_admin_operativo or rol_actual == "MECANICO" %}
+                                <span class="store-stock">{{ product.selected_stock }} {{ product.get_unit_display }}</span>
+                            {% else %}
+                                <span class="store-stock">Disponible</span>
+                            {% endif %}
                         </div>
                         <div class="store-product-info">
                             <h2>{{ product.name }}</h2>
@@ -91,6 +95,10 @@
                                         {% if product.image %}Cambiar miniatura{% else %}Subir miniatura{% endif %}
                                     </button>
                                 </form>
+                            {% elif not user.is_authenticated %}
+                                <a class="btn primary" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}">
+                                    Iniciar sesión para comprar
+                                </a>
                             {% endif %}
                         </div>
                     </article>

@@ -165,7 +165,7 @@
                             <td>
                                 {{ acc.details|linebreaksbr }}
                                 {% if acc.qr_image %}
-                                    <br><img src="{{ acc.qr_image.url }}" alt="QR {{ acc.title }}" style="max-height: 70px; margin-top: 6px; border-radius: 8px;">
+                                    <br><img src="{{ acc.qr_image.url }}" alt="QR {{ acc.title }}" class="qr-zoomable" title="Clic para ampliar el QR" style="max-height: 70px; margin-top: 6px; border-radius: 8px; background: #fff; padding: 3px;">
                                 {% endif %}
                             </td>
                             <td>

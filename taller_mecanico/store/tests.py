@@ -512,7 +512,7 @@ class StoreCatalogViewTests(TestCase):
         self.assertEqual(product.selected_stock, Decimal('2.000'))
         self.assertNotEqual(product.selected_stock, Decimal('9.000'))
 
-    def test_mechanic_can_read_catalog_and_anonymous_user_is_redirected(self):
+    def test_mechanic_and_anonymous_can_read_catalog_with_appropriate_stock_visibility(self):
         self.client.force_login(self.mechanic)
         response = self.client.get(reverse('store:catalog'), {
             'workshop': self.workshop_a.pk,
@@ -525,8 +525,15 @@ class StoreCatalogViewTests(TestCase):
         self.assertEqual(response.status_code, 403)
 
         self.client.logout()
-        response = self.client.get(reverse('store:catalog'))
-        self.assertEqual(response.status_code, 302)
+        anon_resp = self.client.get(reverse('store:catalog'), {
+            'workshop': self.workshop_a.pk,
+        })
+        self.assertEqual(anon_resp.status_code, 200)
+        self.assertContains(anon_resp, 'Disponible')
+        self.assertContains(anon_resp, 'Iniciar sesión para comprar')
+        self.assertNotContains(anon_resp, '5.000')
+        cart_resp = self.client.post(reverse('store:add_to_cart', args=[self.product.pk]))
+        self.assertEqual(cart_resp.status_code, 302)
 
     def test_only_admin_and_advisor_can_open_pos(self):
         for user in (self.admin, self.advisor):

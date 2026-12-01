@@ -72,7 +72,8 @@
                                     <strong>{{ acc.get_method_display }} · {{ acc.title }}</strong><br>
                                     <span class="help">{{ acc.details|linebreaksbr }}</span>
                                     {% if acc.qr_image %}
-                                        <br><img src="{{ acc.qr_image.url }}" alt="QR {{ acc.title }}" style="max-height: 110px; margin-top: 6px; border-radius: 8px;">
+                                        <br><img src="{{ acc.qr_image.url }}" alt="QR {{ acc.title }}" class="qr-zoomable" title="Toca para ampliar el QR" style="max-height: 110px; margin-top: 6px; border-radius: 8px; background: #fff; padding: 4px;">
+                                        <br><span class="help" style="font-size: 0.75rem;">Toca el QR para ampliarlo</span>
                                     {% endif %}
                                 </li>
                             {% endfor %}
