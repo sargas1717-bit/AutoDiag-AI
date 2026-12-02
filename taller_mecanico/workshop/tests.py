@@ -332,13 +332,13 @@ class HistorialCambioOrdenTests(TestCase):
         with patch(
             'diagnostico_ia.api_pool._post_json',
             return_value={
-                'candidates': [{'content': {'parts': [{'text': '**1.** Revisa el espesor del disco.'}]}}],
+                'candidates': [{'content': {'parts': [{'text': '**1.** Revisa el espesor del disco.\nMEMORIA_CLAVE: Disco delantero derecho con desgaste severo.'}]}}],
                 'usageMetadata': {'promptTokenCount': 10, 'candidatesTokenCount': 8, 'totalTokenCount': 18},
             },
         ):
             ai_resp = self.client.post(
                 reverse('asistente_mecanico_ia', args=[self.orden.pk]),
-                data=json.dumps({'pregunta': '¿Qué reviso primero en frenos?'}),
+                data=json.dumps({'pregunta': '¿Qué reviso primero en frenos?', 'modo_voz': True}),
                 content_type='application/json',
             )
         self.assertEqual(ai_resp.status_code, 200)
@@ -346,3 +346,30 @@ class HistorialCambioOrdenTests(TestCase):
         self.assertTrue(payload['ok'])
         self.assertIn('Revisa el espesor del disco.', payload['respuesta'])
         self.assertNotIn('**', payload['respuesta'])
+        self.assertNotIn('MEMORIA_CLAVE', payload['respuesta'])
+        self.assertEqual(payload['memoria_clave'], 'Disco delantero derecho con desgaste severo.')
+
+        hoja.refresh_from_db()
+        self.assertEqual(len(hoja.chat_historial), 2)
+        self.assertEqual(hoja.memoria_clave, 'Disco delantero derecho con desgaste severo.')
+
+        # Exportar chat a PDF: permitido para mecánico, denegado para cliente
+        pdf_resp = self.client.get(reverse('exportar_chat_asistente_pdf', args=[self.orden.pk]))
+        self.assertEqual(pdf_resp.status_code, 200)
+        self.assertEqual(pdf_resp['Content-Type'], 'application/pdf')
+        self.assertTrue(pdf_resp.content.startswith(b'%PDF'))
+
+        self.client.force_login(self.cliente)
+        pdf_cli = self.client.get(reverse('exportar_chat_asistente_pdf', args=[self.orden.pk]))
+        self.assertEqual(pdf_cli.status_code, 403)
+
+        # Limpiar historial del chat
+        self.client.force_login(self.mecanico)
+        clear_resp = self.client.post(
+            reverse('asistente_mecanico_ia', args=[self.orden.pk]),
+            data=json.dumps({'accion': 'limpiar'}),
+            content_type='application/json',
+        )
+        self.assertEqual(clear_resp.status_code, 200)
+        hoja.refresh_from_db()
+        self.assertEqual(hoja.chat_historial, [])

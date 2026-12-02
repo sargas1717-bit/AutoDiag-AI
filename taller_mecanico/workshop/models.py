@@ -411,6 +411,8 @@ class HojaTrabajoTaller(models.Model):
     )
     checklist = models.JSONField('Checklist de inspección', default=dict, blank=True)
     notas_internas = models.TextField('Notas técnicas internas', blank=True)
+    chat_historial = models.JSONField('Historial del asistente IA', default=list, blank=True)
+    memoria_clave = models.TextField('Memoria clave del asistente IA', blank=True)
     actualizado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -437,6 +439,23 @@ class HojaTrabajoTaller(models.Model):
                 'nota': entry.get('nota', ''),
             })
         return filas
+
+    def agregar_turno_chat(self, role, texto, modelo='', max_historial=40):
+        historial = list(self.chat_historial) if isinstance(self.chat_historial, list) else []
+        historial.append({
+            'role': role,
+            'text': (texto or '').strip(),
+            'modelo': modelo,
+            'ts': timezone.localtime().strftime('%d/%m %H:%M'),
+        })
+        if len(historial) > max_historial:
+            historial = historial[-max_historial:]
+        self.chat_historial = historial
+
+    def ultimos_turnos(self, limite=6):
+        if not isinstance(self.chat_historial, list):
+            return []
+        return self.chat_historial[-limite:]
 
     def __str__(self):
         return f'Hoja de trabajo · {self.orden.codigo_orden}'

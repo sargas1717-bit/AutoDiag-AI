@@ -50,6 +50,11 @@ urlpatterns = [
         views.asistente_mecanico_ia,
         name='asistente_mecanico_ia',
     ),
+    path(
+        'orden/<int:orden_id>/asistente-ia/pdf/',
+        views.exportar_chat_asistente_pdf,
+        name='exportar_chat_asistente_pdf',
+    ),
     path('pdf/<int:orden_id>/', views.generar_pdf, name='generar_pdf'),
     path('pdf/<int:orden_id>/descargar/', views.descargar_pdf, name='descargar_pdf'),
 ]

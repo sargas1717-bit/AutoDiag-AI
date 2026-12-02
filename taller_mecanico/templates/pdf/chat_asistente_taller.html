@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Bitácora IA Ayudante · {{ orden.codigo_orden }}</title>
+    <style>
+        @page { size: letter; margin: 1.5cm; }
+        body { font-family: Helvetica, Arial, sans-serif; font-size: 10pt; color: #1e293b; line-height: 1.45; }
+        h1 { font-size: 16pt; margin: 0 0 4px 0; color: #0f172a; }
+        h2 { font-size: 12pt; margin: 16px 0 6px 0; padding-bottom: 4px; border-bottom: 1px solid #cbd5e1; color: #0f172a; }
+        .meta { font-size: 9pt; color: #475569; margin-bottom: 12px; }
+        .box { border: 1px solid #cbd5e1; background: #f8fafc; padding: 10px 12px; border-radius: 6px; margin-bottom: 10px; }
+        .clave { border-left: 4px solid #d97706; background: #fffbeb; padding: 10px 12px; margin-bottom: 12px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 9pt; }
+        th, td { border: 1px solid #cbd5e1; padding: 5px 8px; text-align: left; }
+        th { background: #e2e8f0; color: #0f172a; }
+        .turno { margin-bottom: 10px; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; }
+        .turno-user { background: #fef3c7; border-color: #fcd34d; }
+        .turno-bot { background: #f8fafc; }
+        .turno-head { font-size: 8.5pt; font-weight: bold; color: #334155; margin-bottom: 4px; }
+        .turno-body { white-space: pre-wrap; }
+    </style>
+</head>
+<body>
+    <h1>Bitácora Técnica · IA Ayudante del Mecánico</h1>
+    <div class="meta">
+        Orden: <strong>{{ orden.codigo_orden }}</strong> ·
+        Vehículo: <strong>{{ orden.vehiculo }}</strong> ({{ orden.vehiculo.placa }}) ·
+        Kilometraje: {{ orden.kilometraje_ingreso }} km<br>
+        Cliente: {{ orden.cliente_efectivo }} ·
+        Generado: {{ fecha_generacion|date:"d/m/Y H:i" }}
+    </div>
+
+    {% if hoja and hoja.memoria_clave %}
+        <h2>Memoria clave acumulada</h2>
+        <div class="clave">{{ hoja.memoria_clave|linebreaksbr }}</div>
+    {% endif %}
+
+    {% if filas_checklist %}
+        <h2>Estado del checklist de inspección</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Punto</th>
+                    <th>Estado</th>
+                    <th>Observación</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for f in filas_checklist %}
+                    <tr>
+                        <td>{{ f.etiqueta }}</td>
+                        <td>{{ f.estado }}</td>
+                        <td>{{ f.nota|default:"—" }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% endif %}
+
+    {% if hoja and hoja.notas_internas %}
+        <h2>Notas técnicas internas</h2>
+        <div class="box">{{ hoja.notas_internas|linebreaksbr }}</div>
+    {% endif %}
+
+    <h2>Conversación con IA Ayudante</h2>
+    {% if historial %}
+        {% for item in historial %}
+            <div class="turno {% if item.role == 'user' %}turno-user{% else %}turno-bot{% endif %}">
+                <div class="turno-head">
+                    {% if item.role == 'user' %}Mecánico{% else %}IA Ayudante{% if item.modelo %} ({{ item.modelo }}){% endif %}{% endif %}
+                    {% if item.ts %} · {{ item.ts }}{% endif %}
+                </div>
+                <div class="turno-body">{{ item.text }}</div>
+            </div>
+        {% endfor %}
+    {% else %}
+        <div class="box">Aún no hay mensajes registrados en el chat de esta orden.</div>
+    {% endif %}
+</body>
+</html>

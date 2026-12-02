@@ -54,7 +54,12 @@ from .models import (
     OrdenFalla,
     Vehiculo,
 )
-from .pdf import construir_pdf, nombre_archivo_pdf
+from .pdf import (
+    construir_pdf,
+    construir_pdf_chat_asistente,
+    nombre_archivo_pdf,
+    nombre_archivo_pdf_chat,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -338,15 +343,21 @@ def orden_detalle(request, orden_id):
         'puede_gestionar_diagnostico': puede_gestionar_diagnostico_ia(request.user, orden),
         'puede_ver_hoja_trabajo': puede_gestionar_diagnostico_ia(request.user, orden),
         'hoja_trabajo': (
-            HojaTrabajoTaller.objects.filter(orden=orden).first()
+            hoja_obj := HojaTrabajoTaller.objects.filter(orden=orden).first()
             if puede_gestionar_diagnostico_ia(request.user, orden)
             else None
         ),
         'hoja_trabajo_filas': (
-            (HojaTrabajoTaller.objects.filter(orden=orden).first() or HojaTrabajoTaller(orden=orden)).filas_checklist()
+            (hoja_obj or HojaTrabajoTaller(orden=orden)).filas_checklist()
             if puede_gestionar_diagnostico_ia(request.user, orden)
             else []
         ),
+        'hoja_chat_historial': (
+            list(hoja_obj.chat_historial)
+            if hoja_obj and isinstance(hoja_obj.chat_historial, list)
+            else []
+        ),
+        'hoja_memoria_clave': hoja_obj.memoria_clave if hoja_obj else '',
         'hoja_estado_choices': HojaTrabajoTaller.ESTADO_ITEM_CHOICES,
         'ultimo_analisis': (
             orden.analisis_ia.order_by('-creado_en', '-pk').first()
@@ -533,6 +544,39 @@ def guardar_hoja_trabajo(request, orden_id):
     return redirect(f'{reverse("orden_detalle", args=[orden.pk])}#hoja-trabajo')
 
 
+def _extraer_memoria_clave(texto):
+    """Separa la línea opcional MEMORIA_CLAVE: del texto visible para el mecánico."""
+    lineas_visibles = []
+    nueva_clave = None
+    for linea in (texto or '').splitlines():
+        limpia = linea.strip()
+        if limpia.upper().startswith('MEMORIA_CLAVE:'):
+            valor = limpia.split(':', 1)[1].strip()
+            if valor:
+                nueva_clave = valor[:450]
+            continue
+        lineas_visibles.append(linea)
+    return '\n'.join(lineas_visibles).strip(), nueva_clave
+
+
+def _registrar_turno_asistente(hoja, user, pregunta, respuesta_raw, modelo_label):
+    from store.analytics import _clean_ai_text
+
+    respuesta_visible, nueva_clave = _extraer_memoria_clave(_clean_ai_text(respuesta_raw))
+    hoja.agregar_turno_chat('user', pregunta)
+    hoja.agregar_turno_chat('assistant', respuesta_visible, modelo=modelo_label)
+    if nueva_clave:
+        hoja.memoria_clave = nueva_clave
+    hoja.actualizado_por = user
+    hoja.save(update_fields=['chat_historial', 'memoria_clave', 'actualizado_por', 'actualizado_en'])
+    return {
+        'ok': True,
+        'respuesta': respuesta_visible,
+        'modelo': modelo_label,
+        'memoria_clave': hoja.memoria_clave,
+    }
+
+
 @login_required
 @require_POST
 def asistente_mecanico_ia(request, orden_id):
@@ -549,15 +593,23 @@ def asistente_mecanico_ia(request, orden_id):
         data = json.loads(request.body.decode('utf-8')) if request.body else {}
     except (ValueError, UnicodeDecodeError):
         data = {}
+
+    hoja, _ = HojaTrabajoTaller.objects.get_or_create(orden=orden)
+    accion = (data.get('accion') or request.POST.get('accion') or '').strip().lower()
+    if accion == 'limpiar':
+        hoja.chat_historial = []
+        if data.get('limpiar_clave'):
+            hoja.memoria_clave = ''
+        hoja.actualizado_por = request.user
+        hoja.save(update_fields=['chat_historial', 'memoria_clave', 'actualizado_por', 'actualizado_en'])
+        return JsonResponse({'ok': True, 'limpiado': True, 'memoria_clave': hoja.memoria_clave})
+
     pregunta = (data.get('pregunta') or request.POST.get('pregunta') or '').strip()
     if not pregunta:
         return JsonResponse({'ok': False, 'error': 'Escribe una consulta para el asistente.'}, status=400)
+    modo_voz = bool(data.get('modo_voz'))
 
-    hoja = HojaTrabajoTaller.objects.filter(orden=orden).first()
-    filas = hoja.filas_checklist() if hoja else [
-        {'etiqueta': lbl, 'estado': 'PENDIENTE', 'nota': ''}
-        for _, lbl in HojaTrabajoTaller.CHECKLIST_ITEMS
-    ]
+    filas = hoja.filas_checklist()
     checklist_txt = '\n'.join(
         f'- {f["etiqueta"]}: {f["estado"]}' + (f' ({f["nota"]})' if f['nota'] else '')
         for f in filas
@@ -572,11 +624,24 @@ def asistente_mecanico_ia(request, orden_id):
         if analisis
         else 'Sin análisis IA previo'
     )
+    turnos_previos = hoja.ultimos_turnos(6)
+    historial_txt = '\n'.join(
+        f'{"Mecánico" if t.get("role") == "user" else "Ayudante"}: {t.get("text", "")}'
+        for t in turnos_previos
+    ) or 'Sin conversación previa'
 
+    regla_voz = (
+        'El mecánico está en MODO VOZ con manos ocupadas: responde en 2 a 4 frases claras y directas, fáciles de escuchar en voz alta, sin listas largas ni símbolos.'
+        if modo_voz
+        else 'Responde de forma práctica, breve y paso a paso.'
+    )
     system_prompt = (
         'Eres un mecánico maestro ayudante en un taller automotriz. '
-        'Responde en español, de forma práctica, breve y paso a paso, ayudando al mecánico a completar su checklist de inspección. '
-        'Usa texto plano limpio (sin asteriscos ** ni LaTeX).'
+        f'{regla_voz} '
+        'Usa texto plano limpio en español (sin asteriscos ** ni LaTeX). '
+        'Si en esta respuesta se confirma un hallazgo técnico clave, medición o decisión importante para recordar en turnos futuros, '
+        'agrega al final una única línea con el formato exacto: MEMORIA_CLAVE: <resumen compacto acumulado de máximo 300 caracteres>. '
+        'Si no hay nada nuevo clave que recordar, no incluyas esa línea.'
     )
     prompt = (
         f'Vehículo: {orden.vehiculo.marca} {orden.vehiculo.modelo} {orden.vehiculo.anio} '
@@ -584,30 +649,30 @@ def asistente_mecanico_ia(request, orden_id):
         f'Síntomas reportados: {sintomas_txt}\n'
         f'Diagnóstico previo: {diag_txt}\n'
         f'Checklist actual:\n{checklist_txt}\n'
-        f'Notas internas: {(hoja.notas_internas if hoja and hoja.notas_internas else "Ninguna")}\n\n'
-        f'Consulta del mecánico: {pregunta}'
+        f'Notas internas: {(hoja.notas_internas if hoja.notas_internas else "Ninguna")}\n'
+        f'Memoria clave acumulada: {hoja.memoria_clave or "Ninguna"}\n'
+        f'Últimos turnos:\n{historial_txt}\n\n'
+        f'Consulta actual del mecánico: {pregunta}'
     )
 
     from diagnostico_ia.api_pool import PoolIAError, consultar_con_pool
-    from store.analytics import _clean_ai_text
 
     try:
         texto, api_cfg = consultar_con_pool(
             modulo='asistente_mecanico',
             prompt=prompt,
             system_instruction=system_prompt,
-            generation_config={'temperature': 0.3, 'maxOutputTokens': 600},
+            generation_config={'temperature': 0.3, 'maxOutputTokens': 650},
             timeout=35,
         )
     except PoolIAError as exc:
         return JsonResponse({'ok': False, 'error': str(exc)}, status=502)
 
     if texto and api_cfg:
-        return JsonResponse({
-            'ok': True,
-            'respuesta': _clean_ai_text(texto),
-            'modelo': f'{api_cfg.nombre} ({api_cfg.modelo})',
-        })
+        payload = _registrar_turno_asistente(
+            hoja, request.user, pregunta, texto, f'{api_cfg.nombre} ({api_cfg.modelo})'
+        )
+        return JsonResponse(payload)
 
     # Fallback a la configuración general si aún no hay API asignada al módulo asistente_mecanico
     from diagnostico_ia.services import DiagnosticoIAError, _consultar_gemini, _consultar_ollama, _proveedor_configurado
@@ -617,11 +682,10 @@ def asistente_mecanico_ia(request, orden_id):
         prov = _proveedor_configurado()
         if prov == 'gemini':
             raw = _consultar_gemini(f'{system_prompt}\n\n{prompt}')
-            return JsonResponse({
-                'ok': True,
-                'respuesta': _clean_ai_text(raw),
-                'modelo': f'Gemini ({django_settings.GEMINI_MODEL})',
-            })
+            payload = _registrar_turno_asistente(
+                hoja, request.user, pregunta, raw, f'Gemini ({django_settings.GEMINI_MODEL})'
+            )
+            return JsonResponse(payload)
         elif prov == 'ollama':
             raw = _consultar_ollama(
                 f'{system_prompt}\n\n{prompt}',
@@ -629,11 +693,10 @@ def asistente_mecanico_ia(request, orden_id):
                 django_settings.OLLAMA_BASE_URL,
                 django_settings.OLLAMA_API_KEY,
             )
-            return JsonResponse({
-                'ok': True,
-                'respuesta': _clean_ai_text(raw),
-                'modelo': f'Ollama ({django_settings.OLLAMA_MODEL})',
-            })
+            payload = _registrar_turno_asistente(
+                hoja, request.user, pregunta, raw, f'Ollama ({django_settings.OLLAMA_MODEL})'
+            )
+            return JsonResponse(payload)
     except DiagnosticoIAError as exc:
         return JsonResponse({'ok': False, 'error': str(exc)}, status=502)
 
@@ -641,6 +704,22 @@ def asistente_mecanico_ia(request, orden_id):
         'ok': False,
         'error': 'No hay una API configurada para el Ayudante de Mecánico. Configúrala en Sistema, APIs y Gmail.',
     }, status=400)
+
+
+@login_required
+def exportar_chat_asistente_pdf(request, orden_id):
+    orden = get_object_or_404(
+        OrdenFalla.objects.select_related('vehiculo', 'taller', 'cliente'),
+        pk=orden_id,
+    )
+    if not puede_gestionar_diagnostico_ia(request.user, orden):
+        raise PermissionDenied
+
+    hoja = HojaTrabajoTaller.objects.filter(orden=orden).first()
+    pdf = construir_pdf_chat_asistente(orden, hoja)
+    response = HttpResponse(pdf, content_type='application/pdf')
+    response['Content-Disposition'] = f'attachment; filename="{nombre_archivo_pdf_chat(orden)}"'
+    return response
 
 
 def _snapshot_orden(orden):
