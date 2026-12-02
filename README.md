@@ -42,33 +42,31 @@ AutoDiag AI busca reducir ese tiempo de atención con un proceso inteligente que
 
 ## Funcionalidades principales
 
-### 1. Gestión de órdenes de trabajo
-- Registro de cliente y vehículo.
-- Estado de la orden.
-- Historial y seguimiento.
-- Asignación de mecánicos y tareas.
+### 1. Gestión de órdenes de trabajo y taller
+- Registro de cliente (o cliente walk-in) y vehículo.
+- Estados de orden con historial de cambios y portal público de seguimiento (`/seguimiento/<token>/`).
+- Asignación de mecánicos, chat de orden, evidencias multimodales y presupuesto interactivo.
+- **Hoja de trabajo interna del mecánico**: checklist rápido (Frenos, Fluidos, Batería, Suspensión, Neumáticos, Motor) y notas técnicas internas (ocultas para el cliente).
+- **Recordatorio de aprobación de presupuesto en 1 clic** para el Asesor (mensaje listo para WhatsApp y envío por correo).
 
-### 2. Pre-diagnóstico con IA
-- Captura de síntomas del cliente.
-- Análisis de texto, imagen y audio.
-- Normalización de fallas.
-- Causas probables y su probabilidad.
-- Nivel de riesgo del vehículo.
-- Recomendaciones de pruebas técnicas.
+### 2. Pre-diagnóstico, Pool Multi-API y Asistente IA
+- Análisis de síntomas del cliente (texto, imagen y audio) con causas probables, nivel de riesgo y pruebas sugeridas.
+- **Pool Multi-API (Gemini / Ollama)** configurable desde la interfaz por módulo (`diagnostico`, `asistente_mecanico`, `cierre_caja`), con prioridades, fallback automático y panel retraíble de métricas de consumo (**RPM, RPD, TPM, TPD**).
+- **IA Ayudante del Mecánico (chat flotante)**: conversacional por orden con **memoria clave** compacta, lectura en voz alta (TTS), manos libres configurable por palabra clave con tolerancia fonética (en Chrome) y exportación de la bitácora a **PDF**.
 
-### 3. Reportes PDF
-- Generación automática de informes de taller.
-- Plantillas HTML para exportación PDF.
-- Visualización de vehículo, diagnóstico y presupuesto.
+### 3. Tienda, Facturación y Resumen del Negocio
+- Catálogo de repuestos e inventario con alertas de **stock bajo**.
+- Órdenes de tienda vinculadas a reparaciones, facturación con tasa BCV y pagos multimoneda (Efectivo USD/Bs, Pago Móvil, Zelle, Binance, Punto de Venta).
+- **Resumen del Negocio (Admin)**: cierre de caja diario por fecha/sede y método, gráficos de tendencia, reseña de datos y sugerencias comerciales generadas por IA.
 
-### 4. Distribución de reportes
-- Envío por Telegram.
-- Envío por correo electrónico.
-- Posibilidad de descargar o enviar a ambos canales.
+### 4. Reportes PDF y Distribución
+- Generación automática de informes de taller y bitácoras del asistente IA en PDF (`xhtml2pdf`).
+- Envío por Telegram y correo electrónico (SMTP).
 
-### 5. Panel administrativo
-- Gestión de órdenes, usuarios y configuración.
-- Configuración de servicios externos para distribución.
+### 5. Administración del Sistema (`ADMIN_SISTEMA`)
+- Configuración centralizada de SMTP, Telegram y pool de APIs de IA.
+- **Test de Salud en 1 clic** para SMTP, Telegram e IA.
+- Monitoreo de **usuarios activos** y **mapa de calor** de uso de la aplicación.
 
 ## Tecnologías utilizadas
 
@@ -91,8 +89,10 @@ proyectoadakedmy/
 │   ├── config.yaml
 │   └── specs/
 ├── taller_mecanico/
+│   ├── accounts/
 │   ├── diagnostico_ia/
 │   ├── distribucion/
+│   ├── store/
 │   ├── docs/
 │   ├── reportes/
 │   ├── reports/
@@ -109,9 +109,11 @@ proyectoadakedmy/
 
 ### Descripción de módulos principales
 
-- `workshop/`: gestión de órdenes y flujo de taller.
-- `diagnostico_ia/`: lógica de análisis inteligente del síntoma.
-- `distribucion/`: flujo de envío y distribución de reportes.
+- `accounts/`: autenticación, roles (`PerfilUsuario`), perfiles, configuración del sistema, tests de salud y actividad.
+- `workshop/`: gestión de órdenes, hoja de trabajo del mecánico, IA ayudante, PDFs y flujo de taller.
+- `store/`: catálogo de repuestos, inventario, facturación, pagos y resumen del negocio.
+- `diagnostico_ia/`: lógica de análisis inteligente de síntomas, pool multi-API (Gemini/Ollama) y métricas de consumo.
+- `distribucion/`: flujo de envío y distribución de reportes por Telegram y correo.
 - `taller_mecanico/`: configuración del proyecto Django y rutas globales.
 - `templates/`: plantillas HTML reutilizables y páginas del sistema.
 - `docs/`: documentación complementaria del proyecto.
@@ -198,35 +200,42 @@ start_django.bat
 El proyecto cuenta con rutas principales para acceder a los módulos clave:
 
 ```text
-/                                  -> Inicio del sistema
-/accounts/login/                   -> Login
-/registro/                         -> Registro público de clientes
-/panel/                            -> Redirección al panel según rol
-/panel/admin/                      -> Panel de administrador / asesor
-/panel/cliente/                    -> Panel del cliente
-/panel/tecnico/                    -> Panel del técnico
-/panel/clientes/nuevo/             -> Alta rápida de cliente
-/seguimiento/<token>/              -> Portal público de seguimiento
-/workshop/vehiculo/nuevo/          -> Registrar vehículo
-/workshop/orden/nueva/             -> Crear nueva orden
-/workshop/orden/lista/             -> Lista de órdenes filtrada por rol
-/workshop/orden/<id>/              -> Detalle de orden
-/workshop/pdf/<id>/                -> Vista previa del PDF
-/workshop/pdf/<id>/descargar/      -> Descarga del PDF
-/api/diagnostico/analizar/<id>/    -> Diagnóstico IA
-/api/diagnostico/resultado/<id>/   -> Resultado del análisis
-/api/distribucion/configurar/<id>/ -> Configuración de entrega
-/api/distribucion/enviar/<id>/     -> Envío de reporte
+/                                              -> Inicio del sistema
+/accounts/login/                               -> Login
+/accounts/sistema/                             -> Sistema, APIs, Gmail, Test de Salud y métricas IA
+/registro/                                     -> Registro público de clientes
+/panel/                                        -> Redirección al panel según rol
+/panel/admin/                                  -> Panel de administrador / asesor
+/panel/cliente/                                -> Panel del cliente
+/panel/tecnico/                                -> Panel del técnico
+/panel/clientes/nuevo/                         -> Alta rápida de cliente
+/seguimiento/<token>/                          -> Portal público de seguimiento
+/store/                                        -> Tienda y catálogo de repuestos
+/store/resumen-negocio/                        -> Cierre de caja, stock bajo, gráficos y análisis IA
+/workshop/vehiculo/nuevo/                      -> Registrar vehículo
+/workshop/orden/nueva/                         -> Crear nueva orden
+/workshop/orden/lista/                         -> Lista de órdenes filtrada por rol
+/workshop/orden/<id>/                          -> Detalle de orden y hoja de trabajo
+/workshop/orden/<id>/hoja-trabajo/             -> Guardar checklist y notas internas
+/workshop/orden/<id>/asistente-ia/             -> IA Ayudante conversacional del mecánico
+/workshop/orden/<id>/asistente-ia/pdf/         -> Exportar bitácora del IA Ayudante en PDF
+/workshop/pdf/<id>/                            -> Vista previa del PDF
+/workshop/pdf/<id>/descargar/                  -> Descarga del PDF
+/api/diagnostico/analizar/<id>/                -> Diagnóstico IA
+/api/diagnostico/resultado/<id>/               -> Resultado del análisis
+/api/distribucion/configurar/<id>/             -> Configuración de entrega
+/api/distribucion/enviar/<id>/                 -> Envío de reporte
 ```
 
 ## Roles y acceso
 
-El sistema usa `PerfilUsuario` sobre el `User` de Django con cuatro roles:
+El sistema usa `PerfilUsuario` sobre el `User` de Django con cinco roles:
 
-- `ADMIN`: acceso operativo completo y Django admin.
-- `ASESOR`: acceso operativo completo, sin Django admin.
-- `MECANICO`: solo órdenes asignadas; estado, evidencias y presupuesto.
-- `CLIENTE`: solo sus órdenes; alta, seguimiento y aprobación de presupuesto.
+- `ADMIN_SISTEMA`: configuración técnica (SMTP, Telegram, pool de APIs IA, Test de Salud, usuarios activos y mapa de calor).
+- `ADMIN`: acceso operativo completo, cierre de caja, resumen del negocio y Django admin.
+- `ASESOR`: acceso operativo completo, recordatorios de presupuesto y atención al cliente (sin Django admin).
+- `MECANICO`: órdenes asignadas; hoja de trabajo interna, IA ayudante, evidencias y presupuesto.
+- `CLIENTE`: solo sus órdenes y compras; alta, seguimiento y aprobación de presupuesto.
 
 Los clientes pueden registrarse públicamente. Los técnicos y asesores se crean desde el admin o con el comando de datos demo:
 
@@ -261,12 +270,12 @@ Este proyecto incluye documentación complementaria en:
 
 ## Notas de desarrollo
 
-- El sistema incluye autenticación, roles, paneles, gestión de órdenes, presupuestos, evidencias, PDF y distribución.
+- El sistema incluye autenticación, roles, paneles, gestión de órdenes, tienda, facturación, hoja de trabajo, IA ayudante, PDFs y distribución.
 - `Taller` y `Vehiculo` son entidades persistentes; `OrdenFalla` conserva códigos `OR-YYYY-NNN` y tickets `TKT-YYYY-NNN`.
-- El pre-diagnóstico usa una taxonomía local determinista y, si existe `OPENAI_API_KEY`, enriquece audio y visión con OpenAI.
-- La generación de PDF usa `xhtml2pdf` y está cubierta por pruebas de tiempo y datos opcionales.
-- Telegram y SMTP se configuran por variables de entorno; `python manage.py check_distribucion` valida las conexiones.
-- La suite de pruebas cubre modelos, permisos, pipeline IA, ciclo de vida, PDF y distribución con mocks.
+- Las integraciones de IA (Gemini / Ollama), SMTP y Telegram pueden configurarse desde `Sistema, APIs y Gmail` (`ADMIN_SISTEMA`) sin reiniciar el servidor, con registro de consumo por modelo/API.
+- En el modo voz del IA Ayudante, la lectura en voz alta (`speechSynthesis`) funciona en navegadores modernos; el dictado continuo Web Speech (`SpeechRecognition`) requiere Google Chrome (otros navegadores como Edge o Brave bloquean el servicio de voz de Google).
+- La generación de PDF usa `xhtml2pdf` y está cubierta por pruebas automatizadas.
+- Para desplegar actualizaciones en **PythonAnywhere**: ejecutar `git pull`, `python manage.py migrate`, `python manage.py collectstatic --noinput` y recargar la aplicación web desde el panel.
 
 ## Siguiente evolución recomendada
 
