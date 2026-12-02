@@ -61,4 +61,5 @@ urlpatterns = [
     path('pagos/<int:pago_id>/<str:decision>/', views.pago_verify, name='pago_verify'),
     path('configuracion/', views.store_settings, name='store_settings'),
     path('configuracion/cuenta/<int:account_id>/estado/', views.store_account_toggle, name='store_account_toggle'),
+    path('resumen-negocio/', views.business_summary, name='business_summary'),
 ]

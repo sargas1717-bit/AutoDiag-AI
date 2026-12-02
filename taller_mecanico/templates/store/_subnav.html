@@ -7,6 +7,9 @@
         <a href="{% url 'store:inventory_list' %}" class="store-subnav-link {% if request.resolver_match.url_name == 'inventory_list' %}is-active{% endif %}">Inventario</a>
         <a href="{% url 'store:inventory_import' %}" class="store-subnav-link {% if request.resolver_match.url_name == 'inventory_import' %}is-active{% endif %}">Importar inventario</a>
         <a href="{% url 'store:store_settings' %}" class="store-subnav-link {% if request.resolver_match.url_name == 'store_settings' %}is-active{% endif %}">Tasa y cuentas</a>
+        {% if es_admin_jefe %}
+            <a href="{% url 'store:business_summary' %}" class="store-subnav-link {% if request.resolver_match.url_name == 'business_summary' %}is-active{% endif %}">Cierre y analítica</a>
+        {% endif %}
     {% elif rol_actual == 'CLIENTE' %}
         <a href="{% url 'store:client_cart' %}" class="store-subnav-link {% if request.resolver_match.url_name == 'client_cart' %}is-active{% endif %}">Mi carrito</a>
         <a href="{% url 'store:client_orders' %}" class="store-subnav-link {% if request.resolver_match.url_name == 'client_orders' %}is-active{% endif %}">Mis solicitudes</a>

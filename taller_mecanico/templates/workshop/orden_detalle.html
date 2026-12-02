@@ -25,6 +25,9 @@
     <aside class="panel order-sidebar" aria-label="Secciones de la orden">
         <button class="order-tab active" type="button" data-section="resumen">Resumen</button>
         <button class="order-tab" type="button" data-section="evidencias">Problema y evidencias</button>
+        {% if puede_ver_hoja_trabajo %}
+            <button class="order-tab" type="button" data-section="hoja-trabajo">Hoja de trabajo</button>
+        {% endif %}
         {% if puede_ver_diagnostico %}
             <button class="order-tab" type="button" data-section="diagnostico">Diagnóstico IA</button>
         {% endif %}
@@ -170,6 +173,34 @@
         <section class="order-section" data-order-section="presupuesto" hidden>
             <div class="panel">
                 <h2>Presupuesto</h2>
+                {% if es_admin_operativo and recordatorio_aprobacion and recordatorio_aprobacion.count %}
+                    <div class="parts-lookup-box" style="margin-top: 12px; margin-bottom: 18px; border-color: rgba(245, 158, 11, 0.45);">
+                        <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+                            <div>
+                                <span class="eyebrow" style="margin-bottom: 4px;">Recordatorio al cliente</span>
+                                <h3 style="margin: 0;">{{ recordatorio_aprobacion.count }} partida(s) / repuesto(s) pendiente(s) · ${{ recordatorio_aprobacion.monto|floatformat:2 }}</h3>
+                                <p class="help" style="margin-top: 4px;">Envía el presupuesto listo con monto exacto y enlace directo para acelerar la confirmación.</p>
+                            </div>
+                            <div class="button-row" style="margin-top: 0;">
+                                {% if recordatorio_aprobacion.whatsapp_url %}
+                                    <a class="btn primary" href="{{ recordatorio_aprobacion.whatsapp_url }}" target="_blank" rel="noopener">
+                                        Enviar por WhatsApp
+                                    </a>
+                                {% endif %}
+                                <button type="button" class="btn secondary" id="btn-copy-approval-msg">Copiar mensaje</button>
+                            </div>
+                        </div>
+                        <form method="post" action="{% url 'enviar_recordatorio_aprobacion' orden.pk %}" class="inline-form" style="margin-top: 12px;">
+                            {% csrf_token %}
+                            <label class="field" style="flex: 1 1 220px;">
+                                <span>Correo del cliente</span>
+                                <input type="email" name="email_destino" value="{{ recordatorio_aprobacion.email_destino }}" placeholder="cliente@correo.com">
+                            </label>
+                            <button class="btn secondary" type="submit">Enviar presupuesto para aprobación (Correo)</button>
+                        </form>
+                        <textarea id="approval-msg-preview" hidden>{{ recordatorio_aprobacion.mensaje }}</textarea>
+                    </div>
+                {% endif %}
                 {% if orden.items_presupuesto.all %}
                     <table class="table">
                         <thead>
@@ -480,6 +511,56 @@
             </div>
         </section>
 
+        {% if puede_ver_hoja_trabajo %}
+        <section class="order-section" data-order-section="hoja-trabajo" id="hoja-trabajo" hidden>
+            <div class="panel">
+                <span class="eyebrow">Solo uso interno del taller</span>
+                <h2>Hoja de trabajo del mecánico</h2>
+                <p class="subtitle">Marca el estado rápido de cada sistema y deja notas técnicas internas (el cliente no ve esta sección).</p>
+
+                <form method="post" action="{% url 'guardar_hoja_trabajo' orden.pk %}" style="margin-top: 16px;">
+                    {% csrf_token %}
+                    <div class="checklist-grid">
+                        {% for fila in hoja_trabajo_filas %}
+                            <div class="checklist-card">
+                                <div class="checklist-head">
+                                    <strong>{{ fila.etiqueta }}</strong>
+                                    <select name="chk_estado_{{ fila.clave }}" aria-label="Estado {{ fila.etiqueta }}">
+                                        {% for val, lbl in hoja_estado_choices %}
+                                            <option value="{{ val }}" {% if fila.estado == val %}selected{% endif %}>{{ lbl }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                                <input
+                                    type="text"
+                                    name="chk_nota_{{ fila.clave }}"
+                                    value="{{ fila.nota }}"
+                                    maxlength="250"
+                                    placeholder="Observación breve (ej. desgaste 70%, fuga leve...)"
+                                >
+                            </div>
+                        {% endfor %}
+                    </div>
+
+                    <label class="field" style="margin-top: 16px;">
+                        <span>Notas técnicas internas (no visibles al cliente)</span>
+                        <textarea name="notas_internas" rows="4" placeholder="Borrador técnico, torque, códigos OBD2, observaciones para el asesor...">{% if hoja_trabajo %}{{ hoja_trabajo.notas_internas }}{% endif %}</textarea>
+                    </label>
+
+                    <div class="button-row">
+                        <button class="btn primary" type="submit">Guardar hoja de trabajo</button>
+                    </div>
+                </form>
+                {% if hoja_trabajo and hoja_trabajo.actualizado_en %}
+                    <p class="help" style="margin-top: 10px;">
+                        Última actualización: {{ hoja_trabajo.actualizado_en|date:"d/m/Y H:i" }}
+                        {% if hoja_trabajo.actualizado_por %} por {{ hoja_trabajo.actualizado_por.get_username }}{% endif %}
+                    </p>
+                {% endif %}
+            </div>
+        </section>
+        {% endif %}
+
         {% if puede_ver_diagnostico %}
         <section class="order-section" data-order-section="diagnostico" id="diagnostico" hidden>
             <div class="panel">
@@ -681,9 +762,10 @@
         });
 
         const hashSection = window.location.hash.substring(1);
-        if (hashSection === 'chat' || hashSection === 'evidencias' || hashSection === 'diagnostico' || hashSection === 'presupuesto') {
+        if (hashSection === 'chat' || hashSection === 'evidencias' || hashSection === 'diagnostico' || hashSection === 'presupuesto' || hashSection === 'hoja-trabajo') {
             activate(hashSection);
-            document.getElementById(hashSection).scrollIntoView({ block: 'start' });
+            const targetSec = document.getElementById(hashSection);
+            if (targetSec) targetSec.scrollIntoView({ block: 'start' });
         }
     })();
 
@@ -731,8 +813,267 @@
             });
         }
     });
+
+    (function () {
+        const copyBtn = document.getElementById('btn-copy-approval-msg');
+        const msgBox = document.getElementById('approval-msg-preview');
+        if (!copyBtn || !msgBox) return;
+
+        copyBtn.addEventListener('click', async () => {
+            try {
+                await navigator.clipboard.writeText(msgBox.value);
+                const prev = copyBtn.textContent;
+                copyBtn.textContent = '¡Copiado!';
+                setTimeout(() => { copyBtn.textContent = prev; }, 2000);
+            } catch (e) {}
+        });
+    })();
 </script>
+
+{% if puede_ver_hoja_trabajo %}
+    <button type="button" id="mech-ai-fab" class="mech-ai-fab" title="Abrir IA Ayudante del Mecánico">
+        🤖 IA Ayudante
+    </button>
+    <div id="mech-ai-drawer" class="mech-ai-drawer" hidden role="dialog" aria-label="IA Ayudante del Mecánico">
+        <div class="mech-ai-header">
+            <div>
+                <strong>IA Ayudante · {{ orden.codigo_orden }}</strong>
+                <div class="help" style="font-size: 0.74rem;">Guía paso a paso para tu checklist</div>
+            </div>
+            <button type="button" id="mech-ai-close" class="mech-ai-close" aria-label="Cerrar">&times;</button>
+        </div>
+        <div class="mech-ai-chips">
+            <button type="button" class="mech-ai-chip" data-q="¿Qué debo revisar primero según los síntomas reportados?">¿Qué revisar primero?</button>
+            <button type="button" class="mech-ai-chip" data-q="Ayúdame a completar los puntos pendientes del checklist de inspección.">Puntos pendientes</button>
+            <button type="button" class="mech-ai-chip" data-q="¿Qué repuestos o pruebas debería verificar antes de presupuestar?">Pruebas y repuestos</button>
+        </div>
+        <div id="mech-ai-messages" class="mech-ai-messages">
+            <div class="mech-ai-msg bot">
+                Hola, tengo el contexto del {{ orden.vehiculo }}, síntomas y tu hoja de trabajo. ¿Con qué punto del checklist te ayudo?
+            </div>
+        </div>
+        <form id="mech-ai-form" class="mech-ai-form">
+            <input type="text" id="mech-ai-input" placeholder="Pregunta sobre falla, torque, prueba..." autocomplete="off" required>
+            <button type="submit" class="btn primary" id="mech-ai-send">Enviar</button>
+        </form>
+    </div>
+    <script>
+        (function () {
+            const fab = document.getElementById('mech-ai-fab');
+            const drawer = document.getElementById('mech-ai-drawer');
+            const closeBtn = document.getElementById('mech-ai-close');
+            const form = document.getElementById('mech-ai-form');
+            const input = document.getElementById('mech-ai-input');
+            const sendBtn = document.getElementById('mech-ai-send');
+            const list = document.getElementById('mech-ai-messages');
+            if (!fab || !drawer || !form) return;
+
+            function getCookie(name) {
+                const match = document.cookie.match(new RegExp('(^| )' + name + '=([^;]+)'));
+                return match ? decodeURIComponent(match[2]) : '';
+            }
+
+            function appendMsg(text, role, meta) {
+                const div = document.createElement('div');
+                div.className = 'mech-ai-msg ' + role;
+                div.textContent = text;
+                if (meta) {
+                    const small = document.createElement('div');
+                    small.className = 'help';
+                    small.style.fontSize = '0.7rem';
+                    small.style.marginTop = '4px';
+                    small.textContent = meta;
+                    div.appendChild(small);
+                }
+                list.appendChild(div);
+                list.scrollTop = list.scrollHeight;
+            }
+
+            async function askAssistant(question) {
+                const q = question.trim();
+                if (!q) return;
+                appendMsg(q, 'user');
+                input.value = '';
+                sendBtn.disabled = true;
+                sendBtn.textContent = '...';
+                try {
+                    const resp = await fetch("{% url 'asistente_mecanico_ia' orden.pk %}", {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRFToken': getCookie('csrftoken'),
+                        },
+                        body: JSON.stringify({ pregunta: q }),
+                    });
+                    const data = await resp.json();
+                    if (data.ok) {
+                        appendMsg(data.respuesta, 'bot', data.modelo || '');
+                    } else {
+                        appendMsg(data.error || 'No se pudo consultar la IA.', 'bot');
+                    }
+                } catch (err) {
+                    appendMsg('Error de conexión con el asistente IA.', 'bot');
+                } finally {
+                    sendBtn.disabled = false;
+                    sendBtn.textContent = 'Enviar';
+                }
+            }
+
+            fab.addEventListener('click', () => {
+                drawer.hidden = !drawer.hidden;
+                if (!drawer.hidden) input.focus();
+            });
+            if (closeBtn) {
+                closeBtn.addEventListener('click', () => { drawer.hidden = true; });
+            }
+            form.addEventListener('submit', (e) => {
+                e.preventDefault();
+                askAssistant(input.value);
+            });
+            drawer.querySelectorAll('.mech-ai-chip').forEach((chip) => {
+                chip.addEventListener('click', () => askAssistant(chip.dataset.q || chip.textContent));
+            });
+        })();
+    </script>
+{% endif %}
+
 <style>
+    .checklist-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 12px;
+    }
+    .checklist-card {
+        display: grid;
+        gap: 8px;
+        padding: 12px;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        background: rgba(17, 24, 39, 0.55);
+    }
+    .checklist-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+    }
+    .checklist-head select,
+    .checklist-card input {
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 7px 10px;
+        font: inherit;
+        font-size: 0.88rem;
+        background: rgba(15, 23, 42, 0.78);
+        color: #f8fafc;
+    }
+    .mech-ai-fab {
+        position: fixed;
+        right: 20px;
+        bottom: 20px;
+        z-index: 900;
+        border: 0;
+        border-radius: 999px;
+        padding: 12px 18px;
+        font: inherit;
+        font-weight: 800;
+        cursor: pointer;
+        background: linear-gradient(135deg, #f59e0b, #d97706);
+        color: #111827;
+        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.4);
+    }
+    .mech-ai-drawer {
+        position: fixed;
+        right: 20px;
+        bottom: 76px;
+        z-index: 901;
+        width: min(380px, calc(100vw - 24px));
+        max-height: 70vh;
+        display: flex;
+        flex-direction: column;
+        background: #0f172a;
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+        overflow: hidden;
+    }
+    .mech-ai-drawer[hidden] { display: none !important; }
+    .mech-ai-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 12px 14px;
+        background: rgba(30, 41, 59, 0.9);
+        border-bottom: 1px solid var(--border);
+    }
+    .mech-ai-close {
+        background: transparent;
+        border: 0;
+        color: #cbd5e1;
+        font-size: 1.4rem;
+        line-height: 1;
+        cursor: pointer;
+    }
+    .mech-ai-chips {
+        display: flex;
+        gap: 6px;
+        padding: 8px 10px;
+        flex-wrap: wrap;
+        border-bottom: 1px solid var(--border);
+    }
+    .mech-ai-chip {
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 4px 10px;
+        font-size: 0.76rem;
+        background: rgba(148, 163, 184, 0.12);
+        color: #fde68a;
+        cursor: pointer;
+    }
+    .mech-ai-messages {
+        flex: 1 1 auto;
+        overflow-y: auto;
+        padding: 12px;
+        display: grid;
+        gap: 8px;
+        max-height: 290px;
+    }
+    .mech-ai-msg {
+        padding: 9px 12px;
+        border-radius: 12px;
+        font-size: 0.88rem;
+        line-height: 1.45;
+        white-space: pre-line;
+    }
+    .mech-ai-msg.bot {
+        background: rgba(30, 41, 59, 0.85);
+        color: #e2e8f0;
+        justify-self: start;
+        max-width: 92%;
+    }
+    .mech-ai-msg.user {
+        background: rgba(245, 158, 11, 0.22);
+        color: #fef3c7;
+        justify-self: end;
+        max-width: 88%;
+    }
+    .mech-ai-form {
+        display: flex;
+        gap: 8px;
+        padding: 10px;
+        border-top: 1px solid var(--border);
+        background: rgba(15, 23, 42, 0.95);
+    }
+    .mech-ai-form input {
+        flex: 1 1 auto;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 8px 10px;
+        font: inherit;
+        font-size: 0.88rem;
+        background: rgba(30, 41, 59, 0.8);
+        color: #f8fafc;
+    }
     .parts-lookup-box {
         margin-top: 22px;
         padding: 16px;

@@ -1,3 +1,4 @@
+import json
 import logging
 from decimal import Decimal
 
@@ -6,7 +7,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Prefetch, Q
-from django.http import Http404, HttpResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods, require_POST
@@ -45,7 +46,14 @@ from .forms import (
     OrdenFallaForm,
     VehiculoForm,
 )
-from .models import ESTADO_CHOICES, Etiqueta, HistorialCambioOrden, OrdenFalla, Vehiculo
+from .models import (
+    ESTADO_CHOICES,
+    Etiqueta,
+    HistorialCambioOrden,
+    HojaTrabajoTaller,
+    OrdenFalla,
+    Vehiculo,
+)
 from .pdf import construir_pdf, nombre_archivo_pdf
 
 logger = logging.getLogger(__name__)
@@ -328,6 +336,18 @@ def orden_detalle(request, orden_id):
         'usuario_id': request.user.id,
         'puede_ver_diagnostico': puede_ver_diagnostico_ia(request.user, orden),
         'puede_gestionar_diagnostico': puede_gestionar_diagnostico_ia(request.user, orden),
+        'puede_ver_hoja_trabajo': puede_gestionar_diagnostico_ia(request.user, orden),
+        'hoja_trabajo': (
+            HojaTrabajoTaller.objects.filter(orden=orden).first()
+            if puede_gestionar_diagnostico_ia(request.user, orden)
+            else None
+        ),
+        'hoja_trabajo_filas': (
+            (HojaTrabajoTaller.objects.filter(orden=orden).first() or HojaTrabajoTaller(orden=orden)).filas_checklist()
+            if puede_gestionar_diagnostico_ia(request.user, orden)
+            else []
+        ),
+        'hoja_estado_choices': HojaTrabajoTaller.ESTADO_ITEM_CHOICES,
         'ultimo_analisis': (
             orden.analisis_ia.order_by('-creado_en', '-pk').first()
             if puede_ver_diagnostico_ia(request.user, orden)
@@ -348,8 +368,279 @@ def orden_detalle(request, orden_id):
             (item.subtotal for item in orden.items_presupuesto.all()), Decimal('0')
         ),
         'importe_cobrable': orden.importe_cobrable,
+        'recordatorio_aprobacion': (
+            _construir_recordatorio_aprobacion(request, orden, store_items, config_distribucion)
+            if admin_operativo
+            else None
+        ),
     }
     return render(request, 'workshop/orden_detalle.html', context)
+
+
+def _construir_recordatorio_aprobacion(request, orden, store_items, config_distribucion):
+    from distribucion.services import (
+        DistribucionError,
+        construir_url_whatsapp,
+        obtener_telefono_whatsapp,
+    )
+
+    pendientes_manuales = [
+        item for item in orden.items_presupuesto.all() if not item.aprobado_cliente
+    ]
+    pendientes_tienda = [
+        item for item in store_items if item.approval_status == 'pendiente'
+    ]
+    total_pendientes = len(pendientes_manuales) + len(pendientes_tienda)
+    if not total_pendientes:
+        return {
+            'count': 0,
+            'monto': Decimal('0.00'),
+            'mensaje': '',
+            'whatsapp_url': '',
+            'email_destino': '',
+        }
+
+    monto = sum((item.subtotal for item in pendientes_manuales), Decimal('0.00')) + sum(
+        (item.line_total for item in pendientes_tienda), Decimal('0.00')
+    )
+    detalle_lineas = [
+        f'• {item.descripcion} (x{item.cantidad}): ${item.subtotal:.2f}'
+        for item in pendientes_manuales[:6]
+    ] + [
+        f'• {item.description_snapshot} (x{item.quantity}): ${item.line_total:.2f}'
+        for item in pendientes_tienda[:6]
+    ]
+
+    if orden.cliente_id:
+        enlace = request.build_absolute_uri(reverse('orden_detalle', args=[orden.pk])) + '#presupuesto'
+    else:
+        enlace = request.build_absolute_uri(reverse('seguimiento_publico', args=[orden.token_publico]))
+
+    mensaje = '\n'.join([
+        f'Hola {orden.cliente_efectivo}, te compartimos el presupuesto pendiente de tu *{orden.vehiculo}* ({orden.vehiculo.placa}):',
+        '',
+        f'📋 *Orden:* {orden.codigo_orden} · *Ticket:* {orden.ticket}',
+        *detalle_lineas,
+        '',
+        f'💰 *Total pendiente por aprobar:* ${monto:.2f}',
+        f'🔗 *Revisar y aprobar aquí:* {enlace}',
+        '',
+        f'{orden.taller.nombre} · AutoDiag AI',
+    ])
+
+    whatsapp_url = ''
+    telefono = obtener_telefono_whatsapp(orden, config_distribucion)
+    if telefono:
+        try:
+            whatsapp_url = construir_url_whatsapp(telefono, mensaje)
+        except DistribucionError:
+            whatsapp_url = ''
+
+    email_destino = ''
+    if config_distribucion and config_distribucion.email_destino:
+        email_destino = config_distribucion.email_destino
+    elif orden.cliente_id and orden.cliente.email:
+        email_destino = orden.cliente.email
+
+    return {
+        'count': total_pendientes,
+        'monto': monto,
+        'mensaje': mensaje,
+        'whatsapp_url': whatsapp_url,
+        'email_destino': email_destino,
+    }
+
+
+@rol_requerido(PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR)
+@require_POST
+def enviar_recordatorio_aprobacion(request, orden_id):
+    from django.core.mail import EmailMultiAlternatives
+    from distribucion.services import (
+        get_configured_email_connection,
+        get_configured_from_email,
+    )
+
+    orden = get_object_or_404(
+        OrdenFalla.objects.select_related('vehiculo', 'taller', 'cliente').prefetch_related(
+            'items_presupuesto',
+            'store_orders__items',
+        ),
+        pk=orden_id,
+    )
+    store_items = [
+        item
+        for store_order in orden.store_orders.all()
+        for item in store_order.items.all()
+    ]
+    config_distribucion = getattr(orden, 'config_distribucion', None)
+    recordatorio = _construir_recordatorio_aprobacion(request, orden, store_items, config_distribucion)
+    if not recordatorio['count']:
+        messages.info(request, 'No hay partidas ni repuestos pendientes por aprobar en esta orden.')
+        return redirect(f'{reverse("orden_detalle", args=[orden.pk])}#presupuesto')
+
+    destino = (
+        request.POST.get('email_destino', '').strip()
+        or recordatorio['email_destino']
+    )
+    if not destino:
+        messages.error(request, 'La orden no tiene un correo de cliente configurado para enviar el recordatorio.')
+        return redirect(f'{reverse("orden_detalle", args=[orden.pk])}#presupuesto')
+
+    asunto = f'Presupuesto pendiente por aprobar · {orden.codigo_orden} ({orden.vehiculo.placa})'
+    cuerpo = recordatorio['mensaje'].replace('*', '')
+    try:
+        conn = get_configured_email_connection()
+        msg = EmailMultiAlternatives(
+            asunto,
+            cuerpo,
+            get_configured_from_email(),
+            [destino],
+            connection=conn,
+        )
+        msg.send(fail_silently=False)
+    except Exception as exc:
+        messages.error(request, f'No se pudo enviar el recordatorio por correo: {exc}')
+    else:
+        messages.success(
+            request,
+            f'Recordatorio de aprobación (${recordatorio["monto"]:.2f}) enviado a {destino}.',
+        )
+    return redirect(f'{reverse("orden_detalle", args=[orden.pk])}#presupuesto')
+
+
+@login_required
+@require_POST
+def guardar_hoja_trabajo(request, orden_id):
+    orden = get_object_or_404(OrdenFalla, pk=orden_id)
+    if not puede_gestionar_diagnostico_ia(request.user, orden):
+        raise PermissionDenied
+
+    hoja, _ = HojaTrabajoTaller.objects.get_or_create(orden=orden)
+    estados_validos = {codigo for codigo, _ in HojaTrabajoTaller.ESTADO_ITEM_CHOICES}
+    checklist_nuevo = {}
+    for clave, _etiqueta in HojaTrabajoTaller.CHECKLIST_ITEMS:
+        estado = request.POST.get(f'chk_estado_{clave}', 'PENDIENTE').strip().upper()
+        if estado not in estados_validos:
+            estado = 'PENDIENTE'
+        nota = request.POST.get(f'chk_nota_{clave}', '').strip()[:250]
+        checklist_nuevo[clave] = {'estado': estado, 'nota': nota}
+
+    hoja.checklist = checklist_nuevo
+    hoja.notas_internas = request.POST.get('notas_internas', '').strip()
+    hoja.actualizado_por = request.user
+    hoja.save()
+    messages.success(request, 'Hoja de trabajo y notas internas guardadas.')
+    return redirect(f'{reverse("orden_detalle", args=[orden.pk])}#hoja-trabajo')
+
+
+@login_required
+@require_POST
+def asistente_mecanico_ia(request, orden_id):
+    orden = get_object_or_404(
+        OrdenFalla.objects.select_related('vehiculo', 'taller').prefetch_related(
+            'evidencias', 'analisis_ia'
+        ),
+        pk=orden_id,
+    )
+    if not puede_gestionar_diagnostico_ia(request.user, orden):
+        raise PermissionDenied
+
+    try:
+        data = json.loads(request.body.decode('utf-8')) if request.body else {}
+    except (ValueError, UnicodeDecodeError):
+        data = {}
+    pregunta = (data.get('pregunta') or request.POST.get('pregunta') or '').strip()
+    if not pregunta:
+        return JsonResponse({'ok': False, 'error': 'Escribe una consulta para el asistente.'}, status=400)
+
+    hoja = HojaTrabajoTaller.objects.filter(orden=orden).first()
+    filas = hoja.filas_checklist() if hoja else [
+        {'etiqueta': lbl, 'estado': 'PENDIENTE', 'nota': ''}
+        for _, lbl in HojaTrabajoTaller.CHECKLIST_ITEMS
+    ]
+    checklist_txt = '\n'.join(
+        f'- {f["etiqueta"]}: {f["estado"]}' + (f' ({f["nota"]})' if f['nota'] else '')
+        for f in filas
+    )
+    sintomas_txt = ' | '.join(
+        e.narrativa_cliente for e in orden.evidencias.all() if e.narrativa_cliente
+    ) or 'Sin narrativa registrada'
+    analisis = orden.analisis_ia.order_by('-creado_en', '-pk').first()
+    diag_txt = (
+        f'Riesgo: {analisis.get_nivel_riesgo_display()}; Causas: '
+        + ', '.join(f'{c.get("causa")} ({c.get("probabilidad")}%)' for c in (analisis.causas_probables or []))
+        if analisis
+        else 'Sin análisis IA previo'
+    )
+
+    system_prompt = (
+        'Eres un mecánico maestro ayudante en un taller automotriz. '
+        'Responde en español, de forma práctica, breve y paso a paso, ayudando al mecánico a completar su checklist de inspección. '
+        'Usa texto plano limpio (sin asteriscos ** ni LaTeX).'
+    )
+    prompt = (
+        f'Vehículo: {orden.vehiculo.marca} {orden.vehiculo.modelo} {orden.vehiculo.anio} '
+        f'(Motor: {orden.vehiculo.motor or "N/D"}, {orden.kilometraje_ingreso} km)\n'
+        f'Síntomas reportados: {sintomas_txt}\n'
+        f'Diagnóstico previo: {diag_txt}\n'
+        f'Checklist actual:\n{checklist_txt}\n'
+        f'Notas internas: {(hoja.notas_internas if hoja and hoja.notas_internas else "Ninguna")}\n\n'
+        f'Consulta del mecánico: {pregunta}'
+    )
+
+    from diagnostico_ia.api_pool import PoolIAError, consultar_con_pool
+    from store.analytics import _clean_ai_text
+
+    try:
+        texto, api_cfg = consultar_con_pool(
+            modulo='asistente_mecanico',
+            prompt=prompt,
+            system_instruction=system_prompt,
+            generation_config={'temperature': 0.3, 'maxOutputTokens': 600},
+            timeout=35,
+        )
+    except PoolIAError as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=502)
+
+    if texto and api_cfg:
+        return JsonResponse({
+            'ok': True,
+            'respuesta': _clean_ai_text(texto),
+            'modelo': f'{api_cfg.nombre} ({api_cfg.modelo})',
+        })
+
+    # Fallback a la configuración general si aún no hay API asignada al módulo asistente_mecanico
+    from diagnostico_ia.services import DiagnosticoIAError, _consultar_gemini, _consultar_ollama, _proveedor_configurado
+    from django.conf import settings as django_settings
+
+    try:
+        prov = _proveedor_configurado()
+        if prov == 'gemini':
+            raw = _consultar_gemini(f'{system_prompt}\n\n{prompt}')
+            return JsonResponse({
+                'ok': True,
+                'respuesta': _clean_ai_text(raw),
+                'modelo': f'Gemini ({django_settings.GEMINI_MODEL})',
+            })
+        elif prov == 'ollama':
+            raw = _consultar_ollama(
+                f'{system_prompt}\n\n{prompt}',
+                django_settings.OLLAMA_MODEL,
+                django_settings.OLLAMA_BASE_URL,
+                django_settings.OLLAMA_API_KEY,
+            )
+            return JsonResponse({
+                'ok': True,
+                'respuesta': _clean_ai_text(raw),
+                'modelo': f'Ollama ({django_settings.OLLAMA_MODEL})',
+            })
+    except DiagnosticoIAError as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=502)
+
+    return JsonResponse({
+        'ok': False,
+        'error': 'No hay una API configurada para el Ayudante de Mecánico. Configúrala en Sistema, APIs y Gmail.',
+    }, status=400)
 
 
 def _snapshot_orden(orden):

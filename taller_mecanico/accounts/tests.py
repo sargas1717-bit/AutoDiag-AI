@@ -700,3 +700,63 @@ class AdminSistemaAndRecoveryTests(TestCase):
         with patch('accounts.system_views.urllib.request.urlopen', return_value=ia_ok):
             ia_resp = self.client.post(reverse('configurar_sistema'), {'action': 'test_ia'})
             self.assertEqual(ia_resp.status_code, 302)
+
+    def test_multi_api_pool_rotation_and_rpm_tpm_metrics(self):
+        from unittest.mock import patch
+        from diagnostico_ia.api_pool import consultar_con_pool, metricas_consumo_api
+        from diagnostico_ia.models import ConfiguracionAPIIA, RegistroConsumoIA
+
+        self.client.force_login(self.admin_sistema)
+        # Add primary and backup Gemini APIs for asistente_mecanico
+        self.client.post(reverse('configurar_sistema'), {
+            'action': 'add_api',
+            'api_nombre': 'Gemini Ayudante 1',
+            'api_modulo': 'asistente_mecanico',
+            'api_proveedor': 'gemini',
+            'api_modelo': 'gemini-2.5-flash',
+            'api_key_valor': 'key-1',
+            'api_prioridad': '1',
+            'limite_rpm': '15',
+            'limite_rpd': '1500',
+        })
+        self.client.post(reverse('configurar_sistema'), {
+            'action': 'add_api',
+            'api_nombre': 'Gemini Ayudante 2',
+            'api_modulo': 'asistente_mecanico',
+            'api_proveedor': 'gemini',
+            'api_modelo': 'gemini-3.6-flash',
+            'api_key_valor': 'key-2',
+            'api_prioridad': '2',
+        })
+        api1 = ConfiguracionAPIIA.objects.get(nombre='Gemini Ayudante 1')
+        api2 = ConfiguracionAPIIA.objects.get(nombre='Gemini Ayudante 2')
+
+        # Pool rotates from api1 (error) to api2 (success) and records usageMetadata
+        with patch(
+            'diagnostico_ia.api_pool._post_json',
+            side_effect=[
+                RuntimeError('429 Too Many Requests'),
+                {
+                    'candidates': [{'content': {'parts': [{'text': 'Todo OK'}]}}],
+                    'usageMetadata': {
+                        'promptTokenCount': 20,
+                        'candidatesTokenCount': 10,
+                        'totalTokenCount': 30,
+                    },
+                },
+            ],
+        ):
+            texto, usada = consultar_con_pool(modulo='asistente_mecanico', prompt='Hola')
+            self.assertEqual(texto, 'Todo OK')
+            self.assertEqual(usada.pk, api2.pk)
+
+        self.assertEqual(RegistroConsumoIA.objects.filter(api_config=api1, exitoso=False).count(), 1)
+        m2 = metricas_consumo_api(api2)
+        self.assertEqual(m2['rpm'], 1)
+        self.assertEqual(m2['rpd'], 1)
+        self.assertEqual(m2['tpm'], 30)
+        self.assertEqual(m2['tpd'], 30)
+
+        page = self.client.get(reverse('configurar_sistema'))
+        self.assertContains(page, 'Métricas de consumo por API (RPM · RPD · TPM · TPD)')
+        self.assertContains(page, 'Gemini Ayudante 2')

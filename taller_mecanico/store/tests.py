@@ -2292,3 +2292,44 @@ class StoreBillingPaymentsAndInvoicesTests(TestCase):
         )
         self.assertEqual(dup_ref.status_code, 302)
         self.assertEqual(Order.objects.filter(reported_payment_reference='84920174').count(), 1)
+
+    def test_business_summary_permissions_cash_close_low_stock_and_ai_advice(self):
+        from .models import Pago, PaymentMethod
+
+        for user in (self.advisor, self.mechanic, self.client_user):
+            self.client.force_login(user)
+            self.assertEqual(self.client.get(reverse('store:business_summary')).status_code, 403)
+
+        # Create a POS sale so there is today's cash flow & top product
+        self.client.force_login(self.advisor)
+        self.client.post(
+            reverse('store:pos_add_item', args=[self.product.pk]),
+            {'workshop': self.workshop.pk, 'quantity': '6'},
+        )
+        self.client.post(
+            reverse('store:pos_checkout'),
+            {
+                'workshop': self.workshop.pk,
+                'payment_method': PaymentMethod.EFECTIVO_USD,
+                'payment_amount': '348.00',
+            },
+        )
+        self.assertTrue(Pago.objects.exists())
+
+        self.client.force_login(self.admin)
+        resp = self.client.get(
+            reverse('store:business_summary'),
+            {'workshop': self.workshop.pk, 'min_stock': '5'},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'Cierre de Caja y Analítica')
+        self.assertContains(resp, 'Pastilla Cerámica')
+        self.assertContains(resp, '$348.00')
+
+        # AI advice button works (uses fallback or configured AI without error)
+        ai_resp = self.client.post(
+            reverse('store:business_summary'),
+            {'action': 'ai_advice', 'workshop': self.workshop.pk, 'min_stock': '5'},
+        )
+        self.assertEqual(ai_resp.status_code, 200)
+        self.assertContains(ai_resp, 'Fuente:')

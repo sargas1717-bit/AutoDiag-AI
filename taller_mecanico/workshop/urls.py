@@ -35,6 +35,21 @@ urlpatterns = [
     path('orden/<int:orden_id>/mensajes/', views.mensajes_orden, name='mensajes_orden'),
     path('orden/<int:orden_id>/mensajes/enviar/', views.enviar_mensaje_orden, name='enviar_mensaje_orden'),
     path('orden/<int:orden_id>/token/', views.regenerar_token, name='regenerar_token'),
+    path(
+        'orden/<int:orden_id>/recordatorio-aprobacion/',
+        views.enviar_recordatorio_aprobacion,
+        name='enviar_recordatorio_aprobacion',
+    ),
+    path(
+        'orden/<int:orden_id>/hoja-trabajo/',
+        views.guardar_hoja_trabajo,
+        name='guardar_hoja_trabajo',
+    ),
+    path(
+        'orden/<int:orden_id>/asistente-ia/',
+        views.asistente_mecanico_ia,
+        name='asistente_mecanico_ia',
+    ),
     path('pdf/<int:orden_id>/', views.generar_pdf, name='generar_pdf'),
     path('pdf/<int:orden_id>/descargar/', views.descargar_pdf, name='descargar_pdf'),
 ]

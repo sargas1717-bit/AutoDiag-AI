@@ -235,3 +235,114 @@ class HistorialCambioOrdenTests(TestCase):
         self.assertEqual(resp_sin_veh.status_code, 200)
         self.assertNotContains(resp_sin_veh, self.vehiculo.placa)
         self.assertContains(resp_sin_veh, 'Registra los datos de tu vehículo para esta orden.')
+
+    def test_asesor_puede_enviar_recordatorio_de_aprobacion(self):
+        from unittest.mock import patch
+        from .models import ItemPresupuestoRepuestos
+
+        self.cliente.email = 'dueno_vehiculo@example.com'
+        self.cliente.save(update_fields=['email'])
+        self.cliente.perfil.telefono = '+584141234567'
+        self.cliente.perfil.save(update_fields=['telefono'])
+
+        ItemPresupuestoRepuestos.objects.create(
+            orden=self.orden,
+            tipo='REPUESTO',
+            descripcion='Bujía Iridium',
+            cantidad=2,
+            precio_unitario=15,
+            aprobado_cliente=False,
+        )
+
+        # Cliente y mecánico no pueden disparar el recordatorio
+        for user in (self.cliente, self.mecanico):
+            self.client.force_login(user)
+            self.assertEqual(
+                self.client.post(reverse('enviar_recordatorio_aprobacion', args=[self.orden.pk])).status_code,
+                403,
+            )
+
+        self.client.force_login(self.asesor)
+        det = self.client.get(reverse('orden_detalle', args=[self.orden.pk]))
+        self.assertContains(det, 'Enviar presupuesto para aprobación')
+        self.assertContains(det, '$30.00')
+        self.assertContains(det, 'https://wa.me/584141234567')
+
+        with patch('django.core.mail.EmailMultiAlternatives.send', return_value=1) as mock_send:
+            resp = self.client.post(
+                reverse('enviar_recordatorio_aprobacion', args=[self.orden.pk]),
+                {'email_destino': 'dueno_vehiculo@example.com'},
+            )
+            self.assertEqual(resp.status_code, 302)
+            self.assertEqual(mock_send.call_count, 1)
+
+    def test_hoja_trabajo_mecanico_y_asistente_ia_flotante(self):
+        import json
+        from unittest.mock import patch
+        from diagnostico_ia.models import ConfiguracionAPIIA
+        from .models import HojaTrabajoTaller
+
+        # Cliente no ve la hoja de trabajo ni puede usar los endpoints
+        self.client.force_login(self.cliente)
+        det_cli = self.client.get(reverse('orden_detalle', args=[self.orden.pk]))
+        self.assertNotContains(det_cli, 'Hoja de trabajo del mecánico')
+        self.assertNotContains(det_cli, 'id="mech-ai-fab"')
+        self.assertNotContains(det_cli, 'IA Ayudante')
+        self.assertEqual(
+            self.client.post(reverse('guardar_hoja_trabajo', args=[self.orden.pk])).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse('asistente_mecanico_ia', args=[self.orden.pk]),
+                data=json.dumps({'pregunta': 'Hola'}),
+                content_type='application/json',
+            ).status_code,
+            403,
+        )
+
+        # Mecánico asignado guarda checklist + notas internas
+        self.client.force_login(self.mecanico)
+        save_resp = self.client.post(reverse('guardar_hoja_trabajo', args=[self.orden.pk]), {
+            'chk_estado_frenos': 'CRITICO',
+            'chk_nota_frenos': 'Pastillas cristalizadas',
+            'chk_estado_bateria': 'OK',
+            'notas_internas': 'Revisar disco delantero derecho',
+        })
+        self.assertEqual(save_resp.status_code, 302)
+        hoja = HojaTrabajoTaller.objects.get(orden=self.orden)
+        self.assertEqual(hoja.checklist['frenos']['estado'], 'CRITICO')
+        self.assertEqual(hoja.notas_internas, 'Revisar disco delantero derecho')
+
+        # Cliente sigue sin ver las notas internas
+        self.client.force_login(self.cliente)
+        det_cli2 = self.client.get(reverse('orden_detalle', args=[self.orden.pk]))
+        self.assertNotContains(det_cli2, 'Revisar disco delantero derecho')
+
+        # Asistente IA usa el pool de asistente_mecanico
+        ConfiguracionAPIIA.objects.create(
+            nombre='Ayudante Mecanico Test',
+            modulo=ConfiguracionAPIIA.Modulo.ASISTENTE_MECANICO,
+            proveedor=ConfiguracionAPIIA.Proveedor.GEMINI,
+            modelo='gemini-2.5-flash',
+            api_key='fake-key',
+            prioridad=1,
+        )
+        self.client.force_login(self.mecanico)
+        with patch(
+            'diagnostico_ia.api_pool._post_json',
+            return_value={
+                'candidates': [{'content': {'parts': [{'text': '**1.** Revisa el espesor del disco.'}]}}],
+                'usageMetadata': {'promptTokenCount': 10, 'candidatesTokenCount': 8, 'totalTokenCount': 18},
+            },
+        ):
+            ai_resp = self.client.post(
+                reverse('asistente_mecanico_ia', args=[self.orden.pk]),
+                data=json.dumps({'pregunta': '¿Qué reviso primero en frenos?'}),
+                content_type='application/json',
+            )
+        self.assertEqual(ai_resp.status_code, 200)
+        payload = ai_resp.json()
+        self.assertTrue(payload['ok'])
+        self.assertIn('Revisa el espesor del disco.', payload['respuesta'])
+        self.assertNotIn('**', payload['respuesta'])

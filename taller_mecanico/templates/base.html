@@ -949,6 +949,7 @@
                         <details class="nav-group">
                             <summary class="nav-summary">Administración</summary>
                             <div class="nav-menu">
+                                <a href="{% url 'store:business_summary' %}">Cierre de caja y analítica</a>
                                 <a href="{% url 'configurar_remitente' %}">Contacto y envío de reportes</a>
                                 <a href="{% url 'store:store_settings' %}">Tasa del día y cuentas de pago</a>
                                 {% if es_admin_sistema %}

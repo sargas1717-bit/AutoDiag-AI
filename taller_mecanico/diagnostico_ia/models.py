@@ -1,4 +1,5 @@
 from django.db import models
+from django.utils import timezone
 
 
 class AnalisisSintoma(models.Model):
@@ -66,3 +67,87 @@ class PlantillaPDF(models.Model):
     
     def __str__(self):
         return self.nombre
+
+
+class ConfiguracionAPIIA(models.Model):
+    """Credencial y modelo IA asignado a un módulo específico con respaldo y límites."""
+
+    class Modulo(models.TextChoices):
+        DIAGNOSTICO = 'diagnostico', 'Diagnóstico de síntomas'
+        ASISTENTE_MECANICO = 'asistente_mecanico', 'Ayudante de mecánico'
+        CIERRE_CAJA = 'cierre_caja', 'Cierre de caja y analítica'
+        GENERAL = 'general', 'Respaldo general'
+
+    class Proveedor(models.TextChoices):
+        GEMINI = 'gemini', 'Gemini'
+        OLLAMA = 'ollama', 'Ollama'
+        OPENAI = 'openai', 'OpenAI'
+
+    nombre = models.CharField('Nombre / Etiqueta', max_length=80)
+    modulo = models.CharField(
+        'Módulo asignado',
+        max_length=30,
+        choices=Modulo.choices,
+        default=Modulo.DIAGNOSTICO,
+    )
+    proveedor = models.CharField(
+        'Proveedor',
+        max_length=20,
+        choices=Proveedor.choices,
+        default=Proveedor.GEMINI,
+    )
+    modelo = models.CharField('Modelo', max_length=100, default='gemini-2.5-flash')
+    api_key = models.CharField('API Key', max_length=255, blank=True)
+    base_url = models.URLField('URL base (opcional)', blank=True)
+    prioridad = models.PositiveSmallIntegerField('Prioridad (1 = principal)', default=1)
+    activa = models.BooleanField('Activa', default=True)
+    limite_rpm = models.PositiveIntegerField('Límite RPM (ref.)', null=True, blank=True)
+    limite_rpd = models.PositiveIntegerField('Límite RPD (ref.)', null=True, blank=True)
+    limite_tpm = models.PositiveIntegerField('Límite TPM (ref.)', null=True, blank=True)
+    limite_tpd = models.PositiveIntegerField('Límite TPD (ref.)', null=True, blank=True)
+    ultima_llamada = models.DateTimeField('Última llamada', null=True, blank=True)
+    ultimo_error = models.CharField('Último error', max_length=255, blank=True)
+    creado_en = models.DateTimeField('Creada', auto_now_add=True)
+
+    class Meta:
+        ordering = ['modulo', 'prioridad', 'pk']
+        verbose_name = 'Configuración de API IA'
+        verbose_name_plural = 'Configuraciones de APIs IA'
+
+    @property
+    def masked_key(self):
+        key = (self.api_key or '').strip()
+        if not key:
+            return 'Sin clave'
+        if len(key) <= 6:
+            return '***'
+        return f'{key[:4]}...{key[-4:]}'
+
+    def __str__(self):
+        return f'{self.nombre} ({self.get_modulo_display()} · {self.modelo})'
+
+
+class RegistroConsumoIA(models.Model):
+    """Registro de peticiones y tokens por API Key para métricas RPM/RPD/TPM/TPD."""
+
+    api_config = models.ForeignKey(
+        ConfiguracionAPIIA,
+        on_delete=models.CASCADE,
+        related_name='consumos',
+        verbose_name='API IA',
+    )
+    creado_en = models.DateTimeField('Fecha', default=timezone.now, db_index=True)
+    tokens_entrada = models.PositiveIntegerField('Tokens entrada', default=0)
+    tokens_salida = models.PositiveIntegerField('Tokens salida', default=0)
+    tokens_total = models.PositiveIntegerField('Tokens total', default=0)
+    exitoso = models.BooleanField('Exitosa', default=True)
+    latencia_ms = models.PositiveIntegerField('Latencia (ms)', default=0)
+    detalle_error = models.CharField('Error', max_length=255, blank=True)
+
+    class Meta:
+        ordering = ['-creado_en', '-pk']
+        verbose_name = 'Registro de consumo IA'
+        verbose_name_plural = 'Registros de consumo IA'
+
+    def __str__(self):
+        return f'{self.api_config.nombre} · {self.tokens_total} tok'

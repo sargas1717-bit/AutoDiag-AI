@@ -1,0 +1,285 @@
+{% extends 'base.html' %}
+{% load store_extras %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block content %}
+{% include 'store/_subnav.html' %}
+
+<section class="hero">
+    <div>
+        <span class="eyebrow">Solo Administrador · Control Financiero</span>
+        <h1>Cierre de Caja y Analítica</h1>
+        <p class="subtitle">
+            Cuadra el flujo diario por método de pago, detecta tendencias de rotación y anticipa reposiciones de inventario.
+        </p>
+    </div>
+    <form method="get" class="card" style="display: grid; gap: 10px;">
+        <div class="form-grid" style="gap: 10px;">
+            <label class="field">
+                <span>Fecha de cierre</span>
+                <input type="date" name="fecha" value="{{ target_date_iso }}">
+            </label>
+            <label class="field">
+                <span>Sede</span>
+                <select name="workshop">
+                    <option value="">Todas las sedes</option>
+                    {% for w in workshops %}
+                        <option value="{{ w.pk }}" {% if selected_workshop and selected_workshop.pk == w.pk %}selected{% endif %}>
+                            {{ w.nombre }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </label>
+        </div>
+        <div style="display: flex; gap: 10px; align-items: end; flex-wrap: wrap;">
+            <label class="field" style="flex: 1 1 140px;">
+                <span>Stock mínimo alerta</span>
+                <input type="number" name="min_stock" min="0" step="1" value="{{ min_stock|floatformat:0 }}">
+            </label>
+            <button class="btn primary" type="submit">Actualizar cierre</button>
+        </div>
+    </form>
+</section>
+
+<section class="metrics" style="grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));">
+    <div class="metric">
+        <span>Total cobrado ({{ summary.target_date|date:"d/m/Y" }})</span>
+        <strong>${{ summary.total_dia|floatformat:2 }}</strong>
+        <p class="help" style="margin-top: 4px;">Bs. {{ summary.total_dia_bs|floatformat:2 }}</p>
+    </div>
+    <div class="metric">
+        <span>Pagos aprobados</span>
+        <strong>{{ summary.pagos_count }}</strong>
+        <p class="help" style="margin-top: 4px;">{{ summary.facturas_pagadas }} / {{ summary.facturas_emitidas }} facturas pagadas hoy</p>
+    </div>
+    <div class="metric">
+        <span>Alertas de stock (≤ {{ min_stock|floatformat:0 }})</span>
+        <strong style="{% if summary.low_stock_items %}color: #fbbf24;{% endif %}">{{ summary.low_stock_items|length }}</strong>
+        <p class="help" style="margin-top: 4px;">{{ summary.out_of_stock_count }} agotado(s)</p>
+    </div>
+    <div class="metric">
+        <span>Sin rotación (30 días)</span>
+        <strong>{{ summary.slow_products|length }}</strong>
+        <p class="help" style="margin-top: 4px;">Con existencia disponible</p>
+    </div>
+</section>
+
+<section class="grid" style="margin-top: 20px;">
+    <article class="card">
+        <span class="eyebrow">Lectura ejecutiva</span>
+        <h2>Reseña del flujo actual</h2>
+        <ul style="margin-top: 10px;">
+            {% for line in summary.auto_review %}
+                <li>{{ line }}</li>
+            {% endfor %}
+        </ul>
+    </article>
+
+    <article class="card">
+        <span class="eyebrow">Asistente IA de Negocio</span>
+        <h2>Balance y sugerencias de venta</h2>
+        <form method="post" style="margin-top: 10px;">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="ai_advice">
+            <input type="hidden" name="fecha" value="{{ target_date_iso }}">
+            <input type="hidden" name="workshop" value="{% if selected_workshop %}{{ selected_workshop.pk }}{% endif %}">
+            <input type="hidden" name="min_stock" value="{{ min_stock }}">
+            <button class="btn primary" type="submit">Generar balance y recomendaciones con IA</button>
+        </form>
+        {% if ai_advice %}
+            <div class="token-box" style="white-space: pre-line; word-break: normal; margin-top: 14px;">{{ ai_advice }}</div>
+            <p class="help" style="margin-top: 6px;">Fuente: {{ ai_source }}</p>
+        {% else %}
+            <p class="help" style="margin-top: 10px;">
+                Analiza tu flujo de caja, reposición prioritaria y combos sugeridos para mover repuestos de baja rotación.
+            </p>
+        {% endif %}
+    </article>
+</section>
+
+<section class="grid" style="margin-top: 20px;">
+    <article class="card">
+        <h2>Desglose por método de pago</h2>
+        <div class="chart-bars">
+            {% for m in summary.method_breakdown %}
+                <div class="bar-row">
+                    <div class="bar-head">
+                        <span>{{ m.label }} ({{ m.count }})</span>
+                        <strong>${{ m.amount|floatformat:2 }} · {{ m.pct }}%</strong>
+                    </div>
+                    <div class="bar-track">
+                        <div class="bar-fill" style="width: {{ m.pct }}%;"></div>
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
+    </article>
+
+    <article class="card">
+        <h2>Tendencia de ingresos (últimos 7 días)</h2>
+        <div class="trend-columns">
+            {% for d in summary.trend_7d %}
+                <div class="trend-col" title="{{ d.date|date:'d/m/Y' }}: ${{ d.amount|floatformat:2 }}">
+                    <span class="trend-val">${{ d.amount|floatformat:0 }}</span>
+                    <div class="trend-track">
+                        <div class="trend-fill" style="height: {{ d.pct }}%;"></div>
+                    </div>
+                    <span class="trend-date">{{ d.date|date:"d/m" }}</span>
+                </div>
+            {% endfor %}
+        </div>
+    </article>
+</section>
+
+<section class="grid" style="margin-top: 20px;">
+    <article class="card">
+        <h2>Lo más vendido (últimos 30 días)</h2>
+        {% if summary.top_products %}
+            <div class="chart-bars">
+                {% for p in summary.top_products %}
+                    <div class="bar-row">
+                        <div class="bar-head">
+                            <span><strong>{{ p.name }}</strong> <small class="muted">({{ p.total_qty|floatformat:0 }} und)</small></span>
+                            <strong>${{ p.total_rev|floatformat:2 }}</strong>
+                        </div>
+                        <div class="bar-track">
+                            <div class="bar-fill bar-fill-blue" style="width: {{ p.pct }}%;"></div>
+                        </div>
+                    </div>
+                {% endfor %}
+            </div>
+        {% else %}
+            <p class="empty">Aún no hay ventas registradas en los últimos 30 días.</p>
+        {% endif %}
+    </article>
+
+    <article class="card">
+        <h2>Productos sin rotación (30 días)</h2>
+        <p class="help">Repuestos con stock disponible que no han registrado salidas recientes.</p>
+        {% if summary.slow_products %}
+            <div class="table-wrap" style="margin-top: 10px;">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Producto</th>
+                            <th>Sede</th>
+                            <th>Existencia</th>
+                            <th>Precio</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in summary.slow_products %}
+                            <tr>
+                                <td><strong>{{ item.product.name }}</strong><br><small class="muted">{{ item.product.sku }}</small></td>
+                                <td>{{ item.workshop.nombre }}</td>
+                                <td>{{ item.quantity }} {{ item.product.get_unit_display }}</td>
+                                <td>${{ item.product.sale_price|floatformat:2 }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p class="empty">Todos los productos activos con stock tuvieron movimiento.</p>
+        {% endif %}
+    </article>
+</section>
+
+<section class="panel" style="margin-top: 20px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+        <div>
+            <h2 style="margin: 0;">Alertas de stock bajo (≤ {{ min_stock|floatformat:0 }})</h2>
+            <p class="help" style="margin-top: 4px;">Repuestos que requieren reposición en sede.</p>
+        </div>
+        <a class="btn secondary" href="{% url 'store:inventory_list' %}{% if selected_workshop %}?workshop={{ selected_workshop.pk }}{% endif %}">Ir al inventario</a>
+    </div>
+    {% if summary.low_stock_items %}
+        <div class="table-wrap" style="margin-top: 12px;">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Producto</th>
+                        <th>Categoría</th>
+                        <th>Sede</th>
+                        <th>Existencia</th>
+                        <th>Estado</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in summary.low_stock_items %}
+                        <tr>
+                            <td><strong>{{ item.product.name }}</strong><br><small class="muted">{{ item.product.sku }}</small></td>
+                            <td>{{ item.product.category.name }}</td>
+                            <td>{{ item.workshop.nombre }}</td>
+                            <td><strong>{{ item.quantity }}</strong> {{ item.product.get_unit_display }}</td>
+                            <td>
+                                {% if item.quantity <= 0 %}
+                                    <span class="status danger">Agotado</span>
+                                {% else %}
+                                    <span class="status warning">Stock bajo</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <p class="empty" style="margin-top: 12px;">No hay repuestos por debajo del mínimo configurado.</p>
+    {% endif %}
+</section>
+
+<style>
+    .chart-bars { display: grid; gap: 12px; margin-top: 14px; }
+    .bar-row { display: grid; gap: 6px; }
+    .bar-head { display: flex; justify-content: space-between; gap: 8px; font-size: 0.9rem; flex-wrap: wrap; }
+    .bar-track {
+        height: 10px;
+        border-radius: 999px;
+        background: rgba(148, 163, 184, 0.16);
+        overflow: hidden;
+    }
+    .bar-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #f59e0b, #fbbf24);
+        min-width: 2px;
+    }
+    .bar-fill-blue {
+        background: linear-gradient(90deg, #38bdf8, #2563eb);
+    }
+    .trend-columns {
+        display: grid;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        gap: 10px;
+        align-items: end;
+        margin-top: 18px;
+        height: 170px;
+    }
+    .trend-col {
+        display: grid;
+        grid-template-rows: auto 110px auto;
+        gap: 6px;
+        justify-items: center;
+        height: 100%;
+    }
+    .trend-val { font-size: 0.74rem; color: #fcd34d; font-weight: 700; }
+    .trend-track {
+        width: 100%;
+        max-width: 34px;
+        height: 100%;
+        display: flex;
+        align-items: flex-end;
+        background: rgba(148, 163, 184, 0.12);
+        border-radius: 8px;
+        overflow: hidden;
+    }
+    .trend-fill {
+        width: 100%;
+        background: linear-gradient(180deg, #fbbf24, #d97706);
+        border-radius: 8px 8px 0 0;
+    }
+    .trend-date { font-size: 0.75rem; color: var(--muted); }
+</style>
+{% endblock %}

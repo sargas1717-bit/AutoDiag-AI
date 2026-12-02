@@ -116,6 +116,174 @@
 </section>
 
 <section class="panel" style="margin-top: 20px;">
+    <span class="eyebrow">Pool Multi-API por Módulo</span>
+    <h2>APIs dedicadas (Diagnóstico, Ayudante Mecánico, Cierre de Caja)</h2>
+    <p class="subtitle">
+        Asigna distintas API keys y modelos por función para distribuir cuotas (RPM, RPD, TPM, TPD). Si agregas más de una al mismo módulo, rotan automáticamente por prioridad si alguna falla.
+    </p>
+
+    <details style="margin-top: 14px;">
+        <summary class="btn secondary" style="display: inline-block; list-style: none; cursor: pointer;">+ Agregar nueva API IA</summary>
+        <form method="post" style="margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border);">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="add_api">
+            <div class="form-grid">
+                <label class="field">
+                    <span>Nombre / Etiqueta</span>
+                    <input type="text" name="api_nombre" required placeholder="Ej. Gemini Ayudante 1">
+                </label>
+                <label class="field">
+                    <span>Módulo asignado</span>
+                    <select name="api_modulo">
+                        {% for val, lbl in api_modulos %}
+                            <option value="{{ val }}">{{ lbl }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label class="field">
+                    <span>Proveedor</span>
+                    <select name="api_proveedor">
+                        {% for val, lbl in api_proveedores %}
+                            <option value="{{ val }}">{{ lbl }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label class="field">
+                    <span>Modelo</span>
+                    <input type="text" name="api_modelo" value="gemini-2.5-flash" placeholder="gemini-2.5-flash / gemini-3.6-flash">
+                </label>
+                <label class="field">
+                    <span>API Key</span>
+                    <input type="password" name="api_key_valor" placeholder="AIzaSy...">
+                </label>
+                <label class="field">
+                    <span>Prioridad (1 = principal)</span>
+                    <input type="number" name="api_prioridad" min="1" value="1">
+                </label>
+            </div>
+            <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); margin-top: 10px;">
+                <label class="field">
+                    <span>Límite RPM (opc.)</span>
+                    <input type="number" name="limite_rpm" min="1" placeholder="Ej. 15">
+                </label>
+                <label class="field">
+                    <span>Límite RPD (opc.)</span>
+                    <input type="number" name="limite_rpd" min="1" placeholder="Ej. 1500">
+                </label>
+                <label class="field">
+                    <span>Límite TPM (opc.)</span>
+                    <input type="number" name="limite_tpm" min="1" placeholder="Ej. 250000">
+                </label>
+                <label class="field">
+                    <span>Límite TPD (opc.)</span>
+                    <input type="number" name="limite_tpd" min="1" placeholder="Ej. 1000000">
+                </label>
+            </div>
+            <div class="button-row">
+                <button class="btn primary" type="submit">Guardar nueva API</button>
+            </div>
+        </form>
+    </details>
+
+    {% if apis_ia %}
+        <div class="table-wrap" style="margin-top: 16px;">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Nombre</th>
+                        <th>Módulo</th>
+                        <th>Modelo</th>
+                        <th>Prioridad</th>
+                        <th>Clave</th>
+                        <th>Estado</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in apis_ia %}
+                        <tr>
+                            <td><strong>{{ item.obj.nombre }}</strong></td>
+                            <td>{{ item.obj.get_modulo_display }}</td>
+                            <td><code>{{ item.obj.modelo }}</code><br><small class="muted">{{ item.obj.get_proveedor_display }}</small></td>
+                            <td>#{{ item.obj.prioridad }}</td>
+                            <td><code>{{ item.obj.masked_key }}</code></td>
+                            <td>
+                                <span class="status {% if not item.obj.activa %}danger{% endif %}">
+                                    {% if item.obj.activa %}Activa{% else %}Pausada{% endif %}
+                                </span>
+                                {% if item.obj.ultimo_error %}
+                                    <br><small style="color: #fecaca;">{{ item.obj.ultimo_error|truncatechars:45 }}</small>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <div class="actions" style="margin-top: 0;">
+                                    <form method="post" style="display:inline;">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="action" value="test_api_item">
+                                        <input type="hidden" name="api_id" value="{{ item.obj.pk }}">
+                                        <button class="link-button" type="submit">Probar</button>
+                                    </form>
+                                    <form method="post" style="display:inline;">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="action" value="toggle_api">
+                                        <input type="hidden" name="api_id" value="{{ item.obj.pk }}">
+                                        <button class="link-button" type="submit">{% if item.obj.activa %}Pausar{% else %}Activar{% endif %}</button>
+                                    </form>
+                                    <form method="post" style="display:inline;" onsubmit="return confirm('¿Eliminar esta API?');">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="action" value="delete_api">
+                                        <input type="hidden" name="api_id" value="{{ item.obj.pk }}">
+                                        <button class="link-button" type="submit" style="color: #fecaca;">Eliminar</button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <details style="margin-top: 16px;">
+            <summary style="cursor: pointer; font-weight: 700; color: #fcd34d;">
+                Métricas de consumo por API (RPM · RPD · TPM · TPD)
+            </summary>
+            <div class="table-wrap" style="margin-top: 12px;">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>API / Modelo</th>
+                            <th>RPM (1 min)</th>
+                            <th>RPD (Hoy)</th>
+                            <th>TPM (1 min)</th>
+                            <th>TPD (Hoy)</th>
+                            <th>Errores hoy</th>
+                            <th>Última llamada</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in apis_ia %}
+                            <tr>
+                                <td><strong>{{ item.obj.nombre }}</strong><br><small class="muted">{{ item.obj.modelo }}</small></td>
+                                <td>{{ item.metrics.rpm }}{% if item.obj.limite_rpm %} / {{ item.obj.limite_rpm }}{% endif %}</td>
+                                <td>{{ item.metrics.rpd }}{% if item.obj.limite_rpd %} / {{ item.obj.limite_rpd }}{% endif %}</td>
+                                <td>{{ item.metrics.tpm }}{% if item.obj.limite_tpm %} / {{ item.obj.limite_tpm }}{% endif %}</td>
+                                <td>{{ item.metrics.tpd }}{% if item.obj.limite_tpd %} / {{ item.obj.limite_tpd }}{% endif %}</td>
+                                <td>{% if item.metrics.errores_hoy %}<span class="status danger">{{ item.metrics.errores_hoy }}</span>{% else %}0{% endif %}</td>
+                                <td>{% if item.obj.ultima_llamada %}{{ item.obj.ultima_llamada|date:"d/m/Y H:i" }}{% else %}—{% endif %}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </details>
+    {% else %}
+        <p class="empty" style="margin-top: 12px;">
+            Aún no hay APIs dedicadas registradas; el sistema usará la configuración general de arriba como respaldo.
+        </p>
+    {% endif %}
+</section>
+
+<section class="panel" style="margin-top: 20px;">
     <span class="eyebrow">Monitoreo en tiempo real</span>
     <h2>Usuarios activos y actividad reciente</h2>
     <p class="subtitle">

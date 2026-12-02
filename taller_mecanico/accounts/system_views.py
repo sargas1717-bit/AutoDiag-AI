@@ -241,6 +241,86 @@ def configurar_sistema(request):
             messages.success(request, 'Configuración de APIs de diagnóstico IA actualizada.')
             return redirect('configurar_sistema')
 
+        if action == 'add_api':
+            from diagnostico_ia.models import ConfiguracionAPIIA
+
+            nombre = request.POST.get('api_nombre', '').strip()
+            modulo = request.POST.get('api_modulo', ConfiguracionAPIIA.Modulo.DIAGNOSTICO).strip()
+            proveedor = request.POST.get('api_proveedor', ConfiguracionAPIIA.Proveedor.GEMINI).strip()
+            modelo = request.POST.get('api_modelo', 'gemini-2.5-flash').strip() or 'gemini-2.5-flash'
+            api_key = request.POST.get('api_key_valor', '').strip()
+            base_url = request.POST.get('api_base_url', '').strip()
+
+            def _opt_int(field_name, default=None):
+                raw = request.POST.get(field_name, '').strip()
+                if not raw:
+                    return default
+                try:
+                    return max(1, int(raw))
+                except ValueError:
+                    return default
+
+            if not nombre:
+                messages.error(request, 'Indica un nombre o etiqueta para la API.')
+            elif modulo not in set(ConfiguracionAPIIA.Modulo.values):
+                messages.error(request, 'El módulo seleccionado no es válido.')
+            elif proveedor not in set(ConfiguracionAPIIA.Proveedor.values):
+                messages.error(request, 'El proveedor seleccionado no es válido.')
+            else:
+                ConfiguracionAPIIA.objects.create(
+                    nombre=nombre,
+                    modulo=modulo,
+                    proveedor=proveedor,
+                    modelo=modelo,
+                    api_key=api_key,
+                    base_url=base_url,
+                    prioridad=_opt_int('api_prioridad', default=1),
+                    limite_rpm=_opt_int('limite_rpm'),
+                    limite_rpd=_opt_int('limite_rpd'),
+                    limite_tpm=_opt_int('limite_tpm'),
+                    limite_tpd=_opt_int('limite_tpd'),
+                    activa=True,
+                )
+                messages.success(request, f'API "{nombre}" agregada al módulo seleccionado.')
+            return redirect('configurar_sistema')
+
+        if action in ('toggle_api', 'delete_api', 'test_api_item'):
+            from diagnostico_ia.api_pool import PoolIAError, llamar_api_individual
+            from diagnostico_ia.models import ConfiguracionAPIIA
+
+            api_id = request.POST.get('api_id')
+            api_cfg = ConfiguracionAPIIA.objects.filter(pk=api_id).first()
+            if not api_cfg:
+                messages.error(request, 'La API seleccionada ya no existe.')
+                return redirect('configurar_sistema')
+            if action == 'toggle_api':
+                api_cfg.activa = not api_cfg.activa
+                api_cfg.save(update_fields=['activa'])
+                messages.success(
+                    request,
+                    f'API "{api_cfg.nombre}" {"activada" if api_cfg.activa else "desactivada"}.',
+                )
+            elif action == 'delete_api':
+                nombre = api_cfg.nombre
+                api_cfg.delete()
+                messages.info(request, f'API "{nombre}" eliminada.')
+            elif action == 'test_api_item':
+                try:
+                    _, stats = llamar_api_individual(
+                        api_cfg,
+                        prompt='Responde únicamente OK.',
+                        generation_config={'maxOutputTokens': 16, 'temperature': 0.0},
+                        timeout=20,
+                    )
+                except PoolIAError as exc:
+                    messages.error(request, f'Falló "{api_cfg.nombre}": {exc}')
+                else:
+                    messages.success(
+                        request,
+                        f'"{api_cfg.nombre}" OK ({stats["latencia_ms"]} ms · {stats["tokens_total"]} tokens).',
+                    )
+            return redirect('configurar_sistema')
+
     ollama = ia_config.get('ollama', {}) or {}
     gemini = ia_config.get('gemini', {}) or {}
     openai = ia_config.get('openai', {}) or {}
@@ -285,6 +365,17 @@ def configurar_sistema(request):
             celdas.append({'hora': hora, 'conteo': conteo, 'nivel': nivel})
         heatmap_rows.append({'fecha': fecha, 'celdas': celdas})
 
+    from diagnostico_ia.api_pool import metricas_consumo_api
+    from diagnostico_ia.models import ConfiguracionAPIIA
+
+    apis_ia = [
+        {
+            'obj': api_cfg,
+            'metrics': metricas_consumo_api(api_cfg, ahora=ahora),
+        }
+        for api_cfg in ConfiguracionAPIIA.objects.all()
+    ]
+
     return render(request, 'accounts/configurar_sistema.html', {
         'title': 'Sistema, APIs y Gmail',
         'remitente': remitente,
@@ -297,6 +388,9 @@ def configurar_sistema(request):
         'has_ollama_key': bool(ollama.get('api_key')),
         'has_gemini_key': bool(gemini.get('api_key')),
         'has_openai_key': bool(openai.get('api_key')),
+        'apis_ia': apis_ia,
+        'api_modulos': ConfiguracionAPIIA.Modulo.choices,
+        'api_proveedores': ConfiguracionAPIIA.Proveedor.choices,
         'usuarios_activos_ahora': usuarios_activos_ahora,
         'actividad_reciente': actividad_reciente,
         'heatmap_rows': heatmap_rows,

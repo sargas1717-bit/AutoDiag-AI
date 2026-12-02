@@ -383,3 +383,60 @@ class HistorialCambioOrden(models.Model):
 
     def __str__(self):
         return f'{self.orden.codigo_orden} · {self.accion}'
+
+
+class HojaTrabajoTaller(models.Model):
+    """Hoja de trabajo interna del mecánico: checklist de inspección rápida y notas."""
+
+    CHECKLIST_ITEMS = [
+        ('frenos', 'Frenos'),
+        ('fluidos', 'Fluidos y aceite'),
+        ('bateria', 'Batería y carga'),
+        ('suspension', 'Suspensión y dirección'),
+        ('neumaticos', 'Neumáticos'),
+        ('motor', 'Motor y encendido'),
+    ]
+    ESTADO_ITEM_CHOICES = [
+        ('PENDIENTE', 'Por revisar'),
+        ('OK', 'OK / Normal'),
+        ('ATENCION', 'Requiere atención'),
+        ('CRITICO', 'Crítico / Reemplazar'),
+    ]
+
+    orden = models.OneToOneField(
+        OrdenFalla,
+        on_delete=models.CASCADE,
+        related_name='hoja_trabajo',
+        verbose_name='Orden',
+    )
+    checklist = models.JSONField('Checklist de inspección', default=dict, blank=True)
+    notas_internas = models.TextField('Notas técnicas internas', blank=True)
+    actualizado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='hojas_trabajo_actualizadas',
+        verbose_name='Actualizado por',
+    )
+    actualizado_en = models.DateTimeField('Actualizado el', auto_now=True)
+
+    class Meta:
+        verbose_name = 'Hoja de trabajo de taller'
+        verbose_name_plural = 'Hojas de trabajo de taller'
+
+    def filas_checklist(self):
+        data = self.checklist if isinstance(self.checklist, dict) else {}
+        filas = []
+        for clave, etiqueta in self.CHECKLIST_ITEMS:
+            entry = data.get(clave) or {}
+            filas.append({
+                'clave': clave,
+                'etiqueta': etiqueta,
+                'estado': entry.get('estado', 'PENDIENTE'),
+                'nota': entry.get('nota', ''),
+            })
+        return filas
+
+    def __str__(self):
+        return f'Hoja de trabajo · {self.orden.codigo_orden}'

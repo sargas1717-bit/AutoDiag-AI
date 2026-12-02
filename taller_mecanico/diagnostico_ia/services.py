@@ -744,7 +744,27 @@ def procesar_orden(orden):
         }
     else:
         prompt = _prompt_diagnostico(texto, orden)
-        if proveedor == 'ollama':
+        from .api_pool import PoolIAError, consultar_con_pool, obtener_apis_para_modulo
+
+        pool_apis = obtener_apis_para_modulo('diagnostico')
+        if pool_apis:
+            try:
+                contenido, _ = consultar_con_pool(
+                    modulo='diagnostico',
+                    prompt=prompt,
+                    system_instruction=INSTRUCCION_DIAGNOSTICO,
+                    generation_config={
+                        'temperature': 0.2,
+                        'responseMimeType': 'application/json',
+                        'responseSchema': GEMINI_RESPONSE_SCHEMA,
+                        'maxOutputTokens': 2048,
+                    },
+                    timeout=60,
+                )
+            except PoolIAError as exc:
+                raise DiagnosticoIAError(str(exc)) from exc
+            resultado = _validar_respuesta_modelo(contenido)
+        elif proveedor == 'ollama':
             errores_modelos = []
             resultado = None
             endpoints_bloqueados = set()

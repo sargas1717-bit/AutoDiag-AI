@@ -1723,3 +1723,47 @@ def pago_verify(request, pago_id, decision):
         f'Pago #{pago.pk} marcado como {pago.get_verification_status_display()}.',
     )
     return redirect('store:factura_detail', factura_id=pago.factura_id)
+
+
+@rol_requerido(PerfilUsuario.Rol.ADMIN)
+def business_summary(request):
+    from datetime import date
+    from .analytics import build_business_summary, generate_ai_business_advice
+
+    workshops = Taller.objects.filter(activo=True)
+    workshop_id = request.GET.get('workshop') or request.POST.get('workshop') or ''
+    selected_workshop = workshops.filter(pk=workshop_id).first() if workshop_id else None
+
+    raw_date = (request.GET.get('fecha') or request.POST.get('fecha') or '').strip()
+    try:
+        target_date = date.fromisoformat(raw_date) if raw_date else timezone.localdate()
+    except ValueError:
+        target_date = timezone.localdate()
+
+    raw_min = (request.GET.get('min_stock') or request.POST.get('min_stock') or '5').strip()
+    try:
+        min_stock = max(Decimal('0.000'), parse_regional_decimal(raw_min, field_label='stock mínimo'))
+    except ValidationError:
+        min_stock = Decimal('5.000')
+
+    summary = build_business_summary(
+        target_date=target_date,
+        workshop=selected_workshop,
+        min_stock=min_stock,
+    )
+
+    ai_advice = None
+    ai_source = None
+    if request.method == 'POST' and request.POST.get('action') == 'ai_advice':
+        ai_advice, ai_source = generate_ai_business_advice(summary)
+
+    return render(request, 'store/business_summary.html', {
+        'title': 'Cierre de caja y analítica',
+        'workshops': workshops,
+        'selected_workshop': selected_workshop,
+        'target_date_iso': target_date.isoformat(),
+        'min_stock': min_stock,
+        'summary': summary,
+        'ai_advice': ai_advice,
+        'ai_source': ai_source,
+    })
