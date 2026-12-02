@@ -652,3 +652,51 @@ class AdminSistemaAndRecoveryTests(TestCase):
                 {'email': self.cliente.email},
             )
             self.assertEqual(reset_post.status_code, 302)
+
+    def test_system_health_checks_and_activity_heatmap(self):
+        import io
+        import json
+        from unittest.mock import MagicMock, patch
+        from .models import RegistroUsoHorario
+
+        # Authenticated request records ultima_actividad & RegistroUsoHorario
+        self.client.force_login(self.admin_sistema)
+        resp_cfg = self.client.get(reverse('configurar_sistema'))
+        self.assertEqual(resp_cfg.status_code, 200)
+        self.admin_sistema.perfil.refresh_from_db()
+        self.assertIsNotNone(self.admin_sistema.perfil.ultima_actividad)
+        self.assertTrue(RegistroUsoHorario.objects.exists())
+        self.assertContains(resp_cfg, 'Mapa de calor')
+        self.assertContains(resp_cfg, 'Usuarios activos')
+
+        # 1-click SMTP test sends test email
+        self.client.post(reverse('configurar_sistema'), {
+            'action': 'save_smtp',
+            'email_remitente': 'taller@gmail.com',
+            'smtp_host': 'smtp.gmail.com',
+            'smtp_port': '587',
+            'smtp_user': 'taller@gmail.com',
+            'smtp_password': 'secret',
+            'smtp_use_tls': 'on',
+            'telegram_bot_token': '123:TG',
+            'telegram_chat_id': '999',
+        })
+        with patch('accounts.system_views.EmailMultiAlternatives.send', return_value=1) as mock_smtp:
+            smtp_resp = self.client.post(reverse('configurar_sistema'), {'action': 'test_smtp'})
+            self.assertEqual(smtp_resp.status_code, 302)
+            self.assertEqual(mock_smtp.call_count, 1)
+
+        # 1-click Telegram test calls sendMessage
+        tg_ok = MagicMock()
+        tg_ok.__enter__.return_value = io.BytesIO(json.dumps({'ok': True}).encode('utf-8'))
+        with patch('accounts.system_views.urllib.request.urlopen', return_value=tg_ok) as mock_tg:
+            tg_resp = self.client.post(reverse('configurar_sistema'), {'action': 'test_telegram'})
+            self.assertEqual(tg_resp.status_code, 302)
+            self.assertIn('sendMessage', mock_tg.call_args.args[0].full_url)
+
+        # 1-click IA test calls active provider
+        ia_ok = MagicMock()
+        ia_ok.__enter__.return_value = io.BytesIO(json.dumps({'models': [{'name': 'llama3.2'}]}).encode('utf-8'))
+        with patch('accounts.system_views.urllib.request.urlopen', return_value=ia_ok):
+            ia_resp = self.client.post(reverse('configurar_sistema'), {'action': 'test_ia'})
+            self.assertEqual(ia_resp.status_code, 302)

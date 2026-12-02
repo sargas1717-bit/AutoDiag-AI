@@ -25,6 +25,7 @@ class PerfilUsuario(models.Model):
     telefono = models.CharField('Teléfono', max_length=30, blank=True)
     especialidad = models.CharField('Especialidad', max_length=100, blank=True)
     taller = models.CharField('Taller', max_length=100, blank=True)
+    ultima_actividad = models.DateTimeField('Última actividad', null=True, blank=True)
 
     class Meta:
         verbose_name = 'Perfil de usuario'
@@ -105,3 +106,20 @@ class InvitacionPersonal(models.Model):
 
     def __str__(self):
         return f'{self.codigo} - {self.get_rol_display()}'
+
+
+class RegistroUsoHorario(models.Model):
+    """Conteo de actividad por fecha y hora para el mapa de calor de uso."""
+
+    fecha = models.DateField('Fecha', db_index=True)
+    hora = models.PositiveSmallIntegerField('Hora (0-23)')
+    conteo = models.PositiveIntegerField('Actividad', default=0)
+
+    class Meta:
+        unique_together = ('fecha', 'hora')
+        ordering = ['-fecha', '-hora']
+        verbose_name = 'Registro de uso horario'
+        verbose_name_plural = 'Registros de uso horario'
+
+    def __str__(self):
+        return f'{self.fecha} {self.hora:02d}:00 · {self.conteo}'

@@ -1,3 +1,9 @@
+import json
+import os
+import time
+import urllib.request
+from datetime import timedelta
+
 import yaml
 from django.conf import settings
 from django.contrib import messages
@@ -6,6 +12,7 @@ from django.contrib.auth import views as auth_views
 from django.core.mail import EmailMultiAlternatives
 from django.shortcuts import redirect, render
 from django.template import loader
+from django.utils import timezone
 
 from distribucion.models import ConfiguracionRemitente
 from distribucion.services import (
@@ -14,7 +21,7 @@ from distribucion.services import (
 )
 
 from .decorators import rol_requerido
-from .models import PerfilUsuario
+from .models import PerfilUsuario, RegistroUsoHorario
 
 
 def _ia_yaml_path():
@@ -82,14 +89,127 @@ def configurar_sistema(request):
             return redirect('configurar_sistema')
 
         if action == 'test_smtp':
+            destino = (
+                request.POST.get('test_email', '').strip()
+                or (request.user.email or '').strip()
+                or (remitente.email_remitente or '').strip()
+            )
             try:
                 conn = get_configured_email_connection()
-                conn.open()
-                conn.close()
+                if destino:
+                    msg = EmailMultiAlternatives(
+                        'AutoDiag AI · Prueba de correo SMTP',
+                        'Esta es una prueba de envío SMTP desde Sistema, APIs y Gmail. Todo funciona correctamente.',
+                        get_configured_from_email(),
+                        [destino],
+                        connection=conn,
+                    )
+                    msg.send(fail_silently=False)
+                else:
+                    conn.open()
+                    conn.close()
             except Exception as exc:
-                messages.error(request, f'Falló la conexión SMTP: {exc}')
+                messages.error(request, f'Falló la prueba SMTP: {exc}')
             else:
-                messages.success(request, 'Conexión SMTP verificada correctamente.')
+                if destino:
+                    messages.success(request, f'Correo de prueba enviado correctamente a {destino}.')
+                else:
+                    messages.success(request, 'Conexión SMTP verificada correctamente (indica un correo destino para probar envío real).')
+            return redirect('configurar_sistema')
+
+        if action == 'test_telegram':
+            token = (
+                (remitente.telegram_bot_token or '').strip()
+                or os.environ.get('TELEGRAM_BOT_TOKEN', '')
+                or getattr(settings, 'TELEGRAM_BOT_TOKEN', '')
+            )
+            chat_id = (
+                request.POST.get('telegram_chat_id', '').strip()
+                or (remitente.telegram_chat_id or '').strip()
+            )
+            if not token:
+                messages.error(request, 'Falta configurar el token del bot de Telegram.')
+                return redirect('configurar_sistema')
+            if not chat_id:
+                messages.error(request, 'Falta configurar el Chat ID de Telegram.')
+                return redirect('configurar_sistema')
+            try:
+                payload = json.dumps({
+                    'chat_id': chat_id,
+                    'text': '✅ AutoDiag AI: prueba de conexión Telegram exitosa.',
+                }).encode('utf-8')
+                req = urllib.request.Request(
+                    f'https://api.telegram.org/bot{token}/sendMessage',
+                    data=payload,
+                    headers={'Content-Type': 'application/json'},
+                    method='POST',
+                )
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    data = json.loads(resp.read().decode('utf-8'))
+                if not data.get('ok'):
+                    raise RuntimeError(data.get('description', 'Error desconocido de Telegram'))
+            except Exception as exc:
+                messages.error(request, f'Falló la prueba de Telegram: {exc}')
+            else:
+                messages.success(request, f'Mensaje de prueba enviado a Telegram (chat {chat_id}).')
+            return redirect('configurar_sistema')
+
+        if action == 'test_ia':
+            provider = str(ia_config.get('provider', 'ollama')).strip().lower()
+            inicio = time.monotonic()
+            try:
+                if provider == 'gemini':
+                    key = (ia_config.get('gemini', {}) or {}).get('api_key') or getattr(settings, 'GEMINI_API_KEY', '')
+                    model = (ia_config.get('gemini', {}) or {}).get('model') or getattr(settings, 'GEMINI_MODEL', 'gemini-2.5-flash')
+                    if not key:
+                        raise RuntimeError('Falta configurar GEMINI_API_KEY.')
+                    url = f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent'
+                    payload = json.dumps({
+                        'contents': [{'role': 'user', 'parts': [{'text': 'Responde OK'}]}],
+                        'generationConfig': {'maxOutputTokens': 16},
+                    }).encode('utf-8')
+                    req = urllib.request.Request(
+                        url,
+                        data=payload,
+                        headers={'Content-Type': 'application/json', 'x-goog-api-key': key},
+                        method='POST',
+                    )
+                    with urllib.request.urlopen(req, timeout=20) as resp:
+                        json.loads(resp.read().decode('utf-8'))
+                    ms = int((time.monotonic() - inicio) * 1000)
+                    messages.success(request, f'Gemini ({model}) respondió correctamente en {ms} ms.')
+                elif provider == 'openai':
+                    key = (ia_config.get('openai', {}) or {}).get('api_key') or getattr(settings, 'OPENAI_API_KEY', '')
+                    if not key:
+                        raise RuntimeError('Falta configurar OPENAI_API_KEY.')
+                    req = urllib.request.Request(
+                        'https://api.openai.com/v1/models',
+                        headers={'Authorization': f'Bearer {key}'},
+                        method='GET',
+                    )
+                    with urllib.request.urlopen(req, timeout=15) as resp:
+                        json.loads(resp.read().decode('utf-8'))
+                    ms = int((time.monotonic() - inicio) * 1000)
+                    messages.success(request, f'OpenAI API respondió correctamente en {ms} ms.')
+                else:
+                    ollama_cfg = ia_config.get('ollama', {}) or {}
+                    cloud_on = bool(ollama_cfg.get('cloud_enabled', True))
+                    base = (
+                        (ollama_cfg.get('base_url') or 'https://ollama.com')
+                        if cloud_on
+                        else (ollama_cfg.get('local_base_url') or 'http://127.0.0.1:11434')
+                    ).rstrip('/')
+                    headers = {}
+                    if cloud_on and ollama_cfg.get('api_key'):
+                        headers['Authorization'] = f'Bearer {ollama_cfg["api_key"]}'
+                    req = urllib.request.Request(f'{base}/api/tags', headers=headers, method='GET')
+                    with urllib.request.urlopen(req, timeout=15) as resp:
+                        data = json.loads(resp.read().decode('utf-8'))
+                    ms = int((time.monotonic() - inicio) * 1000)
+                    total_models = len(data.get('models', []))
+                    messages.success(request, f'Ollama ({base}) respondió en {ms} ms ({total_models} modelos disponibles).')
+            except Exception as exc:
+                messages.error(request, f'Falló la prueba de IA ({provider}): {exc}')
             return redirect('configurar_sistema')
 
         if action == 'save_ia':
@@ -124,6 +244,47 @@ def configurar_sistema(request):
     ollama = ia_config.get('ollama', {}) or {}
     gemini = ia_config.get('gemini', {}) or {}
     openai = ia_config.get('openai', {}) or {}
+
+    ahora = timezone.localtime()
+    hace_15_min = ahora - timedelta(minutes=15)
+    usuarios_activos_ahora = list(
+        PerfilUsuario.objects.select_related('user')
+        .filter(ultima_actividad__gte=hace_15_min)
+        .order_by('-ultima_actividad')
+    )
+    actividad_reciente = list(
+        PerfilUsuario.objects.select_related('user')
+        .filter(ultima_actividad__isnull=False)
+        .order_by('-ultima_actividad')[:15]
+    )
+
+    hoy = ahora.date()
+    fechas = [hoy - timedelta(days=delta) for delta in range(6, -1, -1)]
+    registros = {
+        (reg.fecha, reg.hora): reg.conteo
+        for reg in RegistroUsoHorario.objects.filter(fecha__gte=fechas[0], fecha__lte=hoy)
+    }
+    max_conteo = max(registros.values(), default=0)
+    heatmap_rows = []
+    for fecha in fechas:
+        celdas = []
+        for hora in range(24):
+            conteo = registros.get((fecha, hora), 0)
+            if conteo == 0 or max_conteo == 0:
+                nivel = 0
+            else:
+                ratio = conteo / max_conteo
+                if ratio <= 0.25:
+                    nivel = 1
+                elif ratio <= 0.5:
+                    nivel = 2
+                elif ratio <= 0.75:
+                    nivel = 3
+                else:
+                    nivel = 4
+            celdas.append({'hora': hora, 'conteo': conteo, 'nivel': nivel})
+        heatmap_rows.append({'fecha': fecha, 'celdas': celdas})
+
     return render(request, 'accounts/configurar_sistema.html', {
         'title': 'Sistema, APIs y Gmail',
         'remitente': remitente,
@@ -136,6 +297,11 @@ def configurar_sistema(request):
         'has_ollama_key': bool(ollama.get('api_key')),
         'has_gemini_key': bool(gemini.get('api_key')),
         'has_openai_key': bool(openai.get('api_key')),
+        'usuarios_activos_ahora': usuarios_activos_ahora,
+        'actividad_reciente': actividad_reciente,
+        'heatmap_rows': heatmap_rows,
+        'heatmap_hours': list(range(24)),
+        'heatmap_total': sum(registros.values()),
     })
 
 

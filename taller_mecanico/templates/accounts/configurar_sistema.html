@@ -53,7 +53,8 @@
 
             <div class="button-row">
                 <button class="btn primary" type="submit" name="action" value="save_smtp">Guardar correo y Telegram</button>
-                <button class="btn secondary" type="submit" name="action" value="test_smtp">Probar conexión SMTP</button>
+                <button class="btn secondary" type="submit" name="action" value="test_smtp">Probar envío SMTP</button>
+                <button class="btn secondary" type="submit" name="action" value="test_telegram">Probar Telegram</button>
             </div>
         </form>
     </article>
@@ -106,8 +107,148 @@
                 <input type="password" name="openai_api_key" placeholder="Dejar vacío para conservar">
             </label>
 
-            <button class="btn primary" type="submit">Guardar configuración IA</button>
+            <div class="button-row">
+                <button class="btn primary" type="submit" name="action" value="save_ia">Guardar configuración IA</button>
+                <button class="btn secondary" type="submit" name="action" value="test_ia">Probar API de IA</button>
+            </div>
         </form>
     </article>
 </section>
+
+<section class="panel" style="margin-top: 20px;">
+    <span class="eyebrow">Monitoreo en tiempo real</span>
+    <h2>Usuarios activos y actividad reciente</h2>
+    <p class="subtitle">
+        Activos en los últimos 15 minutos: <strong>{{ usuarios_activos_ahora|length }}</strong>
+    </p>
+    {% if usuarios_activos_ahora %}
+        <div class="button-row" style="margin-top: 10px;">
+            {% for p in usuarios_activos_ahora %}
+                <span class="status" style="background: rgba(34, 197, 94, 0.16); color: #86efac;">
+                    ● {{ p.user.get_username }} ({{ p.get_rol_display }}) · {{ p.ultima_actividad|date:"H:i" }}
+                </span>
+            {% endfor %}
+        </div>
+    {% else %}
+        <p class="empty">No hay otros usuarios activos en los últimos 15 minutos.</p>
+    {% endif %}
+
+    {% if actividad_reciente %}
+        <div class="table-wrap" style="margin-top: 14px;">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Usuario</th>
+                        <th>Rol</th>
+                        <th>Última actividad</th>
+                        <th>Último login</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for p in actividad_reciente %}
+                        <tr>
+                            <td><strong>{{ p.user.get_full_name|default:p.user.get_username }}</strong> <small class="muted">@{{ p.user.username }}</small></td>
+                            <td>{{ p.get_rol_display }}</td>
+                            <td>{{ p.ultima_actividad|date:"d/m/Y H:i" }}</td>
+                            <td>{% if p.user.last_login %}{{ p.user.last_login|date:"d/m/Y H:i" }}{% else %}—{% endif %}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% endif %}
+</section>
+
+<section class="panel" style="margin-top: 20px;">
+    <span class="eyebrow">Registro de calor de uso</span>
+    <h2>Mapa de calor (últimos 7 días × 24 horas)</h2>
+    <p class="subtitle">Total de interacciones registradas en los últimos 7 días: <strong>{{ heatmap_total }}</strong></p>
+
+    <div class="table-wrap" style="margin-top: 14px;">
+        <div class="heatmap-grid">
+            <div class="heatmap-row heatmap-head">
+                <div class="heatmap-day">Día</div>
+                {% for h in heatmap_hours %}
+                    <div class="heatmap-hour">{{ h|stringformat:"02d" }}</div>
+                {% endfor %}
+            </div>
+            {% for row in heatmap_rows %}
+                <div class="heatmap-row">
+                    <div class="heatmap-day">{{ row.fecha|date:"d/m" }}</div>
+                    {% for cell in row.celdas %}
+                        <div
+                            class="heatmap-cell level-{{ cell.nivel }}"
+                            title="{{ row.fecha|date:'d/m/Y' }} {{ cell.hora|stringformat:'02d' }}:00 · {{ cell.conteo }} acciones"
+                        >{{ cell.conteo|default_if_none:"0" }}</div>
+                    {% endfor %}
+                </div>
+            {% endfor %}
+        </div>
+    </div>
+    <div class="heatmap-legend">
+        <span class="help">Menos</span>
+        <span class="heatmap-cell level-0"></span>
+        <span class="heatmap-cell level-1"></span>
+        <span class="heatmap-cell level-2"></span>
+        <span class="heatmap-cell level-3"></span>
+        <span class="heatmap-cell level-4"></span>
+        <span class="help">Más uso</span>
+    </div>
+</section>
+
+<style>
+    .heatmap-grid {
+        display: grid;
+        gap: 4px;
+        min-width: 680px;
+    }
+    .heatmap-row {
+        display: grid;
+        grid-template-columns: 56px repeat(24, minmax(22px, 1fr));
+        gap: 4px;
+        align-items: center;
+    }
+    .heatmap-day {
+        font-size: 0.78rem;
+        color: var(--muted);
+        font-weight: 700;
+    }
+    .heatmap-hour {
+        font-size: 0.7rem;
+        color: var(--muted);
+        text-align: center;
+    }
+    .heatmap-cell {
+        height: 24px;
+        border-radius: 5px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.68rem;
+        font-weight: 700;
+        color: transparent;
+        border: 1px solid rgba(148, 163, 184, 0.14);
+        transition: transform 0.12s ease;
+    }
+    .heatmap-cell:hover {
+        transform: scale(1.12);
+        color: #ffffff;
+    }
+    .heatmap-cell.level-0 { background: rgba(148, 163, 184, 0.08); }
+    .heatmap-cell.level-1 { background: rgba(245, 158, 11, 0.25); color: #fde68a; }
+    .heatmap-cell.level-2 { background: rgba(245, 158, 11, 0.48); color: #fef3c7; }
+    .heatmap-cell.level-3 { background: rgba(245, 158, 11, 0.75); color: #111827; }
+    .heatmap-cell.level-4 { background: #f59e0b; color: #111827; }
+    .heatmap-legend {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-top: 12px;
+        justify-content: flex-end;
+    }
+    .heatmap-legend .heatmap-cell {
+        width: 18px;
+        height: 18px;
+    }
+</style>
 {% endblock %}
