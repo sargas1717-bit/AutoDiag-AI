@@ -336,8 +336,11 @@ class EnvioTests(BaseDistribucionTest):
         with patch(
             'diagnostico_ia.api_pool._post_json',
             return_value={
-                'candidates': [{'content': {'parts': [{'text': '{"intencion":"APROBAR_PRESUPUESTO","urgencia":"ALTA","confianza":0.95}'}]}}],
-                'usageMetadata': {'promptTokenCount': 10, 'candidatesTokenCount': 10, 'totalTokenCount': 20},
+                'answers': {
+                    'intencion': {'type': 'choice', 'choice': 'APROBAR_PRESUPUESTO', 'confidence': 0.95},
+                    'urgencia': {'type': 'choice', 'choice': 'ALTA', 'confidence': 0.91},
+                },
+                'usage': {'total_tokens': 25, 'total_input_tokens': 25, 'total_output_tokens': 0},
             },
         ):
             resp = self.client.post(
@@ -397,3 +400,24 @@ class EnvioTests(BaseDistribucionTest):
         self.assertEqual(r3.status_code, 200)
         self.assertEqual(r3.json()['comando'], 'pdf')
         mock_pdf_send.assert_called_once()
+
+    @patch('distribucion.services.enviar_mensaje_telegram_texto', return_value=True)
+    def test_webhook_botones_admin_telegram(self, mock_send):
+        import json
+
+        rem = ConfiguracionRemitente.obtener()
+        rem.telegram_chat_id = '5239438130'
+        rem.save()
+
+        for btn, esperado in [
+            ('🩺 Salud del sistema', 'salud'),
+            ('📦 Stock bajo', 'stock'),
+            ('💵 Caja hoy', 'caja'),
+        ]:
+            resp = self.client.post(
+                reverse('telegram_webhook'),
+                data=json.dumps({'message': {'chat': {'id': 5239438130}, 'text': btn}}),
+                content_type='application/json',
+            )
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.json()['comando_admin'], esperado)

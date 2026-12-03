@@ -98,9 +98,9 @@ def diagnosticar_salud_sistema():
 
     # 5. Stock bajo (informativo)
     try:
-        from store.analytics import get_low_stock_items
+        from store.analytics import build_business_summary
 
-        bajos = get_low_stock_items(limit=50)
+        bajos = build_business_summary(target_date=ahora.date())['low_stock_items']
         checks.append(f'Stock bajo: {len(bajos)} producto(s)')
     except Exception:
         pass

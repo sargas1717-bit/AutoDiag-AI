@@ -60,30 +60,53 @@ def llamar_api_individual(
             if not api_config.api_key:
                 raise PoolIAError(f'La API "{api_config.nombre}" no tiene API Key.')
             model = (api_config.modelo or 'gemini-2.5-flash').strip()
-            url = (
-                'https://generativelanguage.googleapis.com/v1beta/models/'
-                f'{model}:generateContent'
-            )
-            body = {
-                'contents': [{'role': 'user', 'parts': [{'text': prompt}]}],
-                'generationConfig': generation_config or {'temperature': 0.2, 'maxOutputTokens': 1024},
-            }
-            if system_instruction:
-                body['systemInstruction'] = {'parts': [{'text': system_instruction}]}
-            respuesta = _post_json(
-                url,
-                body,
-                headers={'x-goog-api-key': api_config.api_key},
-                timeout=timeout,
-            )
-            texto = ''.join(
-                parte.get('text', '')
-                for parte in respuesta['candidates'][0]['content']['parts']
-            ).strip()
-            usage = respuesta.get('usageMetadata') or {}
-            tokens_in = int(usage.get('promptTokenCount') or 0)
-            tokens_out = int(usage.get('candidatesTokenCount') or 0)
-            tokens_total = int(usage.get('totalTokenCount') or (tokens_in + tokens_out))
+            if model.lower() == 'gemini-decision-1':
+                respuesta = _post_json(
+                    'https://generativelanguage.googleapis.com/v1beta/decisions',
+                    {
+                        'model': 'gemini-decision-1',
+                        'input': prompt,
+                        'questions': {
+                            'valida': {
+                                'type': 'noul',
+                                'instructions': 'Is this a valid message or request?',
+                            }
+                        },
+                    },
+                    headers={'x-goog-api-key': api_config.api_key},
+                    timeout=timeout,
+                )
+                answers = respuesta.get('answers') or {}
+                usage = respuesta.get('usage') or {}
+                tokens_in = int(usage.get('total_input_tokens') or 0)
+                tokens_out = int(usage.get('total_output_tokens') or 0)
+                tokens_total = int(usage.get('total_tokens') or (tokens_in + tokens_out))
+                texto = json.dumps(answers, ensure_ascii=False)
+            else:
+                url = (
+                    'https://generativelanguage.googleapis.com/v1beta/models/'
+                    f'{model}:generateContent'
+                )
+                body = {
+                    'contents': [{'role': 'user', 'parts': [{'text': prompt}]}],
+                    'generationConfig': generation_config or {'temperature': 0.2, 'maxOutputTokens': 1024},
+                }
+                if system_instruction:
+                    body['systemInstruction'] = {'parts': [{'text': system_instruction}]}
+                respuesta = _post_json(
+                    url,
+                    body,
+                    headers={'x-goog-api-key': api_config.api_key},
+                    timeout=timeout,
+                )
+                texto = ''.join(
+                    parte.get('text', '')
+                    for parte in respuesta['candidates'][0]['content']['parts']
+                ).strip()
+                usage = respuesta.get('usageMetadata') or {}
+                tokens_in = int(usage.get('promptTokenCount') or 0)
+                tokens_out = int(usage.get('candidatesTokenCount') or 0)
+                tokens_total = int(usage.get('totalTokenCount') or (tokens_in + tokens_out))
         elif api_config.proveedor == ConfiguracionAPIIA.Proveedor.OPENAI:
             if not api_config.api_key:
                 raise PoolIAError(f'La API "{api_config.nombre}" no tiene API Key.')
@@ -247,6 +270,68 @@ def clasificar_intencion_mensaje(texto_cliente):
     )
     for api_cfg in apis:
         try:
+            if (
+                api_cfg.proveedor == ConfiguracionAPIIA.Proveedor.GEMINI
+                and (api_cfg.modelo or '').strip().lower() == 'gemini-decision-1'
+            ):
+                inicio = time.monotonic()
+                resp = _post_json(
+                    'https://generativelanguage.googleapis.com/v1beta/decisions',
+                    {
+                        'model': 'gemini-decision-1',
+                        'input': texto_limpio[:500],
+                        'questions': {
+                            'intencion': {
+                                'type': 'choice',
+                                'instructions': 'Clasifica la intención principal del mensaje del cliente del taller.',
+                                'criteria': {
+                                    'APROBAR_PRESUPUESTO': 'El cliente aprueba o autoriza el presupuesto o reparación.',
+                                    'RECHAZAR_O_QUEJA': 'El cliente rechaza, reclama o expresa inconformidad.',
+                                    'CONSULTA_ESTADO': 'El cliente pregunta cómo va su vehículo o reparación.',
+                                    'CITA_RETIRO': 'El cliente coordina entrega, retiro o visita al taller.',
+                                    'OTRO': 'Saludo u otro mensaje general.',
+                                },
+                            },
+                            'urgencia': {
+                                'type': 'choice',
+                                'instructions': 'Clasifica la urgencia del mensaje.',
+                                'criteria': {
+                                    'ALTA': 'Requiere atención hoy o expresa prisa/reclamo.',
+                                    'MEDIA': 'Consulta o aprobación normal.',
+                                    'BAJA': 'Saludo o comentario sin urgencia.',
+                                },
+                            },
+                        },
+                    },
+                    headers={'x-goog-api-key': api_cfg.api_key},
+                    timeout=12,
+                )
+                usage = resp.get('usage') or {}
+                tin = int(usage.get('total_input_tokens') or 0)
+                tout = int(usage.get('total_output_tokens') or 0)
+                ttot = int(usage.get('total_tokens') or (tin + tout))
+                RegistroConsumoIA.objects.create(
+                    api_config=api_cfg,
+                    tokens_entrada=tin,
+                    tokens_salida=tout,
+                    tokens_total=ttot,
+                    exitoso=True,
+                    latencia_ms=int((time.monotonic() - inicio) * 1000),
+                )
+                api_cfg.ultima_llamada = timezone.now()
+                api_cfg.ultimo_error = ''
+                api_cfg.save(update_fields=['ultima_llamada', 'ultimo_error'])
+                ans = resp.get('answers') or {}
+                int_ans = ans.get('intencion') or {}
+                urg_ans = ans.get('urgencia') or {}
+                if int_ans.get('choice'):
+                    return {
+                        'intencion': str(int_ans.get('choice', 'OTRO')).upper(),
+                        'urgencia': str(urg_ans.get('choice', 'MEDIA')).upper(),
+                        'confianza': float(int_ans.get('confidence') or 0.0),
+                    }
+                continue
+
             raw, _ = llamar_api_individual(
                 api_cfg,
                 prompt=f'Mensaje del cliente: {texto_limpio[:500]}',

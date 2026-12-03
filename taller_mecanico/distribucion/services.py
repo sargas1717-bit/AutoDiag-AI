@@ -612,13 +612,15 @@ def procesar_update_telegram(update):
             enviar_mensaje_telegram_texto(chat_id, diag['resumen_texto'], reply_markup=TELEGRAM_ADMIN_KEYBOARD)
             return {'procesado': True, 'comando_admin': 'salud'}
         if cmd_admin in ('📦 stock bajo', '/stock'):
+            from django.utils import timezone
             from accounts.healthcheck import TELEGRAM_ADMIN_KEYBOARD
-            from store.analytics import get_low_stock_items
+            from store.analytics import build_business_summary
 
-            bajos = get_low_stock_items(limit=12)
+            resumen = build_business_summary(target_date=timezone.localdate())
+            bajos = resumen['low_stock_items'][:12]
             if bajos:
                 lineas = '\n'.join(f'- {b.product.name}: {b.quantity} u.' for b in bajos)
-                msg_stock = f'📦 Productos con stock bajo ({len(bajos)}):\n{lineas}'
+                msg_stock = f'📦 Productos con stock bajo ({len(resumen["low_stock_items"])}):\n{lineas}'
             else:
                 msg_stock = '📦 Todo el inventario está por encima del mínimo.'
             enviar_mensaje_telegram_texto(chat_id, msg_stock, reply_markup=TELEGRAM_ADMIN_KEYBOARD)
@@ -631,8 +633,8 @@ def procesar_update_telegram(update):
             resumen = build_business_summary(target_date=timezone.localdate())
             msg_caja = (
                 f'💵 Cierre parcial de hoy ({resumen["target_date"]:%d/%m/%Y}):\n'
-                f'Total cobrado: ${resumen["total_usd"]:.2f} USD\n'
-                f'Pagos registrados: {resumen["payments_count"]}'
+                f'Total cobrado: ${resumen["total_dia"]:.2f} USD ({resumen["total_dia_bs"]:.2f} Bs)\n'
+                f'Pagos registrados: {resumen["pagos_count"]}'
             )
             enviar_mensaje_telegram_texto(chat_id, msg_caja, reply_markup=TELEGRAM_ADMIN_KEYBOARD)
             return {'procesado': True, 'comando_admin': 'caja'}
