@@ -69,9 +69,13 @@
                                 <span class="badge" style="margin-left: 6px;">{{ item.orden.get_estado_display }}</span>
                             </div>
                             <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                                <a class="btn secondary" href="{% url 'orden_detalle' item.orden.pk %}">Ver orden</a>
-                                <a class="btn secondary" href="{% url 'descargar_expediente_tecnico_pdf' item.orden.pk %}">Expediente PDF</a>
-                                <a class="btn secondary" href="{% url 'exportar_chat_asistente_pdf' item.orden.pk %}">Bitácora IA PDF</a>
+                                {% if item.puede_abrir %}
+                                    <a class="btn secondary" href="{% url 'orden_detalle' item.orden.pk %}">Ver orden</a>
+                                    <a class="btn secondary" href="{% url 'descargar_expediente_tecnico_pdf' item.orden.pk %}">Expediente PDF</a>
+                                    <a class="btn secondary" href="{% url 'exportar_chat_asistente_pdf' item.orden.pk %}">Bitácora IA PDF</a>
+                                {% else %}
+                                    <span class="help" style="font-size: 0.82rem;">Vista histórica (solo lectura)</span>
+                                {% endif %}
                             </div>
                         </div>
 

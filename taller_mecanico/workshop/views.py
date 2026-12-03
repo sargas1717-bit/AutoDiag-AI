@@ -984,6 +984,7 @@ def hoja_vida_vehiculos(request):
                 'hoja': hoja,
                 'filas_checklist': hoja.filas_checklist() if hoja else [],
                 'repuestos': repuestos,
+                'puede_abrir': puede_ver_orden(request.user, o),
             })
 
     return render(request, 'workshop/hoja_vida_vehiculos.html', {
