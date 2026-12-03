@@ -160,7 +160,10 @@ def telegram_webhook(request):
         update = json.loads(request.body.decode('utf-8')) if request.body else {}
     except (ValueError, UnicodeDecodeError):
         return JsonResponse({'ok': False, 'error': 'JSON inválido'}, status=400)
-    res = procesar_update_telegram(update)
+    try:
+        res = procesar_update_telegram(update)
+    except Exception as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=200)
     return JsonResponse({'ok': True, **res})
 
 

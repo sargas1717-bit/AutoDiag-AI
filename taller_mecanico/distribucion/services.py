@@ -605,6 +605,15 @@ def procesar_update_telegram(update):
     remitente_admin = ConfiguracionRemitente.objects.first()
     if remitente_admin and remitente_admin.telegram_chat_id and str(remitente_admin.telegram_chat_id) == chat_id:
         cmd_admin = text.strip().lower()
+        if cmd_admin in ('/menu', '/admin') or cmd_admin == '/start':
+            from accounts.healthcheck import TELEGRAM_ADMIN_KEYBOARD
+
+            enviar_mensaje_telegram_texto(
+                chat_id,
+                '🛠️ Menú de administración AutoDiag AI activo. Elige una opción abajo:',
+                reply_markup=TELEGRAM_ADMIN_KEYBOARD,
+            )
+            return {'procesado': True, 'comando_admin': 'menu'}
         if cmd_admin in ('🩺 salud del sistema', '/salud'):
             from accounts.healthcheck import TELEGRAM_ADMIN_KEYBOARD, diagnosticar_salud_sistema
 
@@ -686,27 +695,55 @@ def procesar_update_telegram(update):
         .first()
     )
     if not orden:
+        if text.strip().lower() in (
+            '📊 estado de mi orden',
+            '💰 presupuesto',
+            '📄 recibir pdf',
+            '💬 hablar con asesor',
+            '/estado',
+            '/presupuesto',
+            '/pdf',
+            '/asesor',
+        ):
+            enviar_mensaje_telegram_texto(
+                chat_id,
+                'ℹ️ Este chat aún no está vinculado a ninguna orden. Abre el enlace "Vincular mi Telegram" desde tu orden.',
+            )
+            return {'procesado': True, 'sin_orden': True}
         return {'procesado': False}
 
     cmd_res = _responder_comando_cliente_telegram(orden, chat_id, text)
     if cmd_res is not None:
         return cmd_res
 
-    from diagnostico_ia.api_pool import clasificar_intencion_mensaje
-
-    clasif = clasificar_intencion_mensaje(text)
+    clasif = _clasificar_intencion_local(text)
     remitente = ConfiguracionRemitente.objects.first()
     if remitente and remitente.telegram_chat_id and str(remitente.telegram_chat_id) != chat_id:
-        etiqueta = (
-            f' [{clasif["intencion"]} · Urgencia {clasif["urgencia"]}]'
-            if clasif
-            else ''
-        )
+        etiqueta = f' [{clasif["intencion"]} · Urgencia {clasif["urgencia"]}]'
         enviar_mensaje_telegram_texto(
             remitente.telegram_chat_id,
             f'📩 Mensaje de cliente por Telegram ({orden.codigo_orden} · {orden.vehiculo.placa}){etiqueta}:\n{text}',
         )
+    enviar_mensaje_telegram_texto(
+        chat_id,
+        '✅ Recibimos tu mensaje y ya lo enviamos al asesor del taller.',
+        reply_markup=TELEGRAM_CLIENTE_KEYBOARD,
+    )
     return {'procesado': True, 'orden': orden.codigo_orden, 'clasificacion': clasif}
+
+
+def _clasificar_intencion_local(texto):
+    """Clasificador rápido sin IA externa para mensajes de clientes por Telegram."""
+    t = (texto or '').lower()
+    if any(k in t for k in ('aprueb', 'autoriz', 'acept', 'procedan', 'háganlo', 'haganlo', 'dale')):
+        return {'intencion': 'APROBAR_PRESUPUESTO', 'urgencia': 'ALTA'}
+    if any(k in t for k in ('urgente', 'hoy', 'reclam', 'queja', 'mal', 'falla', 'rechaz', 'no sirve')):
+        return {'intencion': 'RECHAZAR_O_QUEJA', 'urgencia': 'ALTA'}
+    if any(k in t for k in ('como va', 'cómo va', 'estado', 'listo', 'termin')):
+        return {'intencion': 'CONSULTA_ESTADO', 'urgencia': 'MEDIA'}
+    if any(k in t for k in ('retir', 'buscar', 'paso', 'hora', 'cita')):
+        return {'intencion': 'CITA_RETIRO', 'urgencia': 'MEDIA'}
+    return {'intencion': 'MENSAJE_CLIENTE', 'urgencia': 'BAJA'}
 
 
 def sincronizar_vinculaciones_telegram():

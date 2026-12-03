@@ -311,9 +311,8 @@ class EnvioTests(BaseDistribucionTest):
         mock_send.assert_called_once()
 
     @patch('distribucion.services.enviar_mensaje_telegram_texto', return_value=True)
-    def test_webhook_mensaje_cliente_usa_gemini_decisiones(self, mock_send):
+    def test_webhook_mensaje_cliente_clasifica_localmente(self, mock_send):
         import json
-        from diagnostico_ia.models import ConfiguracionAPIIA
 
         ConfiguracionDistribucion.objects.create(
             orden=self.orden,
@@ -324,41 +323,22 @@ class EnvioTests(BaseDistribucionTest):
         remitente.telegram_chat_id = '999888777'
         remitente.save()
 
-        ConfiguracionAPIIA.objects.create(
-            nombre='Decision Test',
-            modulo=ConfiguracionAPIIA.Modulo.DECISIONES,
-            proveedor=ConfiguracionAPIIA.Proveedor.GEMINI,
-            modelo='gemini-decision-1',
-            api_key='fake-key',
-            prioridad=1,
+        resp = self.client.post(
+            reverse('telegram_webhook'),
+            data=json.dumps({
+                'message': {
+                    'chat': {'id': 555000111},
+                    'text': 'Sí apruebo el presupuesto, háganlo hoy mismo por favor',
+                }
+            }),
+            content_type='application/json',
         )
-
-        with patch(
-            'diagnostico_ia.api_pool._post_json',
-            return_value={
-                'answers': {
-                    'intencion': {'type': 'choice', 'choice': 'APROBAR_PRESUPUESTO', 'confidence': 0.95},
-                    'urgencia': {'type': 'choice', 'choice': 'ALTA', 'confidence': 0.91},
-                },
-                'usage': {'total_tokens': 25, 'total_input_tokens': 25, 'total_output_tokens': 0},
-            },
-        ):
-            resp = self.client.post(
-                reverse('telegram_webhook'),
-                data=json.dumps({
-                    'message': {
-                        'chat': {'id': 555000111},
-                        'text': 'Sí apruebo el presupuesto, háganlo hoy mismo por favor',
-                    }
-                }),
-                content_type='application/json',
-            )
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
         self.assertEqual(data['clasificacion']['intencion'], 'APROBAR_PRESUPUESTO')
         self.assertEqual(data['clasificacion']['urgencia'], 'ALTA')
-        mock_send.assert_called_once()
-        self.assertIn('APROBAR_PRESUPUESTO', mock_send.call_args[0][1])
+        self.assertEqual(mock_send.call_count, 2)
+        self.assertIn('APROBAR_PRESUPUESTO', mock_send.call_args_list[0][0][1])
 
     @patch('distribucion.services.enviar_telegram')
     @patch('distribucion.services.enviar_mensaje_telegram_texto', return_value=True)

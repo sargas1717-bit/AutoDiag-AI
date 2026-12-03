@@ -2,6 +2,7 @@
 
 import json
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime, time as dt_time, timedelta
 
@@ -37,8 +38,16 @@ def _post_json(url, payload, headers=None, timeout=45):
     req.add_header('Content-Type', 'application/json')
     for clave, valor in (headers or {}).items():
         req.add_header(clave, valor)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode('utf-8'))
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode('utf-8'))
+    except urllib.error.HTTPError as exc:
+        detalle = ''
+        try:
+            detalle = exc.read().decode('utf-8', errors='replace')[:250]
+        except Exception:
+            pass
+        raise RuntimeError(f'HTTP {exc.code}: {detalle or exc.reason}') from exc
 
 
 def llamar_api_individual(
