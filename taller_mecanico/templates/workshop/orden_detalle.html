@@ -102,18 +102,46 @@
 
                 <div class="card">
                     <h2>Acciones</h2>
-                    <div class="actions">
-                        <a class="btn primary" href="{% url 'generar_pdf' orden.pk %}">Ver reporte</a>
-                        <a class="btn secondary" href="{% url 'descargar_pdf' orden.pk %}">Descargar PDF</a>
-                        {% if puede_ver_hoja_trabajo %}
-                            <a class="btn secondary" href="{% url 'descargar_expediente_tecnico_pdf' orden.pk %}">Expediente técnico PDF</a>
-                            <form method="post" action="{% url 'archivar_expediente_orden' orden.pk %}" style="display:inline;">
-                                {% csrf_token %}
-                                <button class="btn secondary" type="submit">Archivar en correo</button>
-                            </form>
-                        {% endif %}
-                        <a class="btn secondary" href="{% url 'abrir_whatsapp' orden.pk %}" target="_blank" rel="noopener">WhatsApp Web</a>
-                        <a class="btn secondary" href="{% url 'orden_lista' %}">Volver</a>
+
+                    <div class="actions-group">
+                        <span class="actions-group-label">1. Para el cliente</span>
+                        <div class="actions">
+                            <span class="action-help-item">
+                                <a class="btn primary" href="{% url 'generar_pdf' orden.pk %}">Ver reporte</a>
+                                <button type="button" class="help-pop-btn" aria-label="Ayuda sobre Ver reporte" data-help-pop>?</button>
+                                <div class="help-pop-bubble" hidden>Vista web del reporte de la orden. Ideal para revisar rápido antes de entregar al cliente.</div>
+                            </span>
+                            <span class="action-help-item">
+                                <a class="btn secondary" href="{% url 'descargar_pdf' orden.pk %}">PDF cliente</a>
+                                <button type="button" class="help-pop-btn" aria-label="Ayuda sobre PDF cliente" data-help-pop>?</button>
+                                <div class="help-pop-bubble" hidden>Descarga el PDF limpio y puntual para el cliente (vehículo, trabajos y presupuesto, sin notas internas).</div>
+                            </span>
+                        </div>
+                    </div>
+
+                    {% if puede_ver_hoja_trabajo %}
+                        <div class="actions-group">
+                            <span class="actions-group-label">2. Expediente del taller</span>
+                            <div class="actions">
+                                <span class="action-help-item">
+                                    <a class="btn secondary" href="{% url 'descargar_expediente_tecnico_pdf' orden.pk %}">Expediente PDF</a>
+                                    <button type="button" class="help-pop-btn" aria-label="Ayuda sobre Expediente PDF" data-help-pop>?</button>
+                                    <div class="help-pop-bubble" hidden>PDF técnico completo solo para el taller: pre-diagnóstico IA, checklist, notas internas e informe de cierre.</div>
+                                </span>
+                                <span class="action-help-item">
+                                    <form method="post" action="{% url 'archivar_expediente_orden' orden.pk %}" style="display:inline;">
+                                        {% csrf_token %}
+                                        <button class="btn secondary" type="submit">Archivar en correo</button>
+                                    </form>
+                                    <button type="button" class="help-pop-btn" aria-label="Ayuda sobre Archivar en correo" data-help-pop>?</button>
+                                    <div class="help-pop-bubble" hidden>Guarda el expediente en la carpeta de la placa y lo envía al correo de archivo técnico (también se hace solo al Entregar).</div>
+                                </span>
+                            </div>
+                        </div>
+                    {% endif %}
+
+                    <div class="actions" style="margin-top: 10px;">
+                        <a class="btn secondary" href="{% url 'orden_lista' %}">Volver a órdenes</a>
                     </div>
 
                     {% if form_estado %}
@@ -851,6 +879,28 @@
                 copyBtn.textContent = '¡Copiado!';
                 setTimeout(() => { copyBtn.textContent = prev; }, 2000);
             } catch (e) {}
+        });
+    })();
+
+    (function () {
+        function closeAllHelpPops(except) {
+            document.querySelectorAll('.help-pop-bubble').forEach((b) => {
+                if (b !== except) b.hidden = true;
+            });
+        }
+        document.querySelectorAll('[data-help-pop]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const bubble = btn.parentElement.querySelector('.help-pop-bubble');
+                if (!bubble) return;
+                const willOpen = bubble.hidden;
+                closeAllHelpPops(bubble);
+                bubble.hidden = !willOpen;
+            });
+        });
+        document.addEventListener('click', () => closeAllHelpPops(null));
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeAllHelpPops(null);
         });
     })();
 </script>
@@ -1678,5 +1728,58 @@
         gap: 12px;
         flex-wrap: wrap;
     }
+    .actions-group {
+        margin-top: 10px;
+        padding-top: 8px;
+        border-top: 1px solid rgba(148, 163, 184, 0.16);
+    }
+    .actions-group-label {
+        display: block;
+        font-size: 0.75rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--muted);
+        margin-bottom: 6px;
+    }
+    .action-help-item {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+    }
+    .help-pop-btn {
+        width: 22px;
+        height: 22px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: rgba(30, 41, 59, 0.85);
+        color: #fde68a;
+        font-size: 0.76rem;
+        font-weight: 800;
+        line-height: 1;
+        cursor: pointer;
+        padding: 0;
+    }
+    .help-pop-btn:hover {
+        border-color: #f59e0b;
+        background: rgba(245, 158, 11, 0.2);
+    }
+    .help-pop-bubble {
+        position: absolute;
+        left: 0;
+        top: calc(100% + 6px);
+        z-index: 40;
+        width: 230px;
+        padding: 9px 11px;
+        border-radius: 12px;
+        border: 1px solid rgba(245, 158, 11, 0.45);
+        background: #0f172a;
+        color: #e2e8f0;
+        font-size: 0.8rem;
+        line-height: 1.4;
+        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+    }
+    .help-pop-bubble[hidden] { display: none !important; }
 </style>
 {% endblock %}
