@@ -46,8 +46,10 @@ AutoDiag AI busca reducir ese tiempo de atención con un proceso inteligente que
 - Registro de cliente (o cliente walk-in) y vehículo.
 - Estados de orden con historial de cambios y portal público de seguimiento (`/seguimiento/<token>/`).
 - Asignación de mecánicos, chat de orden, evidencias multimodales y presupuesto interactivo.
-- **Hoja de trabajo interna del mecánico**: checklist rápido (Frenos, Fluidos, Batería, Suspensión, Neumáticos, Motor) y notas técnicas internas (ocultas para el cliente).
+- **Hoja de trabajo interna del mecánico**: checklist rápido (Frenos, Fluidos, Batería, Suspensión, Neumáticos, Motor), notas técnicas internas (ocultas para el cliente) e **informe técnico de cierre generado con IA** al entregar la orden.
+- **Hoja de vida por placa** (`/workshop/vehiculos/historial/`): buscador por placa, marca o cliente con línea de tiempo histórica de todas las visitas, checklists, repuestos e informes de cierre.
 - **Recordatorio de aprobación de presupuesto en 1 clic** para el Asesor (mensaje listo para WhatsApp y envío por correo).
+- Tarjeta de **Acciones** organizada en pasos (*1. Para el cliente* / *2. Expediente del taller*) con ayuda contextual flotante (`?`).
 
 ### 2. Pre-diagnóstico, Pool Multi-API y Asistente IA
 - Análisis de síntomas del cliente (texto, imagen y audio) con causas probables, nivel de riesgo y pruebas sugeridas.
@@ -59,12 +61,16 @@ AutoDiag AI busca reducir ese tiempo de atención con un proceso inteligente que
 - Órdenes de tienda vinculadas a reparaciones, facturación con tasa BCV y pagos multimoneda (Efectivo USD/Bs, Pago Móvil, Zelle, Binance, Punto de Venta).
 - **Resumen del Negocio (Admin)**: cierre de caja diario por fecha/sede y método, gráficos de tendencia, reseña de datos y sugerencias comerciales generadas por IA.
 
-### 4. Reportes PDF y Distribución
-- Generación automática de informes de taller y bitácoras del asistente IA en PDF (`xhtml2pdf`).
-- Envío por Telegram y correo electrónico (SMTP).
+### 4. Reportes PDF, Expedientes y Distribución
+- **Separación de reportes**:
+  - **Reporte / PDF Cliente**: versión limpia y puntual (vehículo, evidencias, presupuesto y totales), ocultando siempre probabilidades crudas de pre-diagnóstico IA, pruebas de taller y notas internas sin importar qué rol lo descargue.
+  - **Expediente Técnico PDF**: documento completo interno del taller (pre-diagnóstico IA, checklist, notas internas, memoria clave e informe de cierre IA).
+  - **Bitácora IA PDF**: exportación imprimible de la conversación del IA Ayudante del Mecánico.
+- **Archivo automático por placa**: al pasar una orden a **Entregado** (o en 1 clic con *Archivar en correo*), guarda el expediente en `reportes/expedientes/<PLACA>/` y lo envía al **correo de archivo técnico** configurado (`[HOJA-VIDA] <PLACA>`).
+- Envío de reportes al cliente por Telegram y correo electrónico (SMTP).
 
 ### 5. Administración del Sistema (`ADMIN_SISTEMA`)
-- Configuración centralizada de SMTP, Telegram y pool de APIs de IA.
+- Configuración centralizada de SMTP, **correo de archivo técnico** (con envío automático al entregar), Telegram y pool de APIs de IA.
 - **Test de Salud en 1 clic** para SMTP, Telegram e IA.
 - Monitoreo de **usuarios activos** y **mapa de calor** de uso de la aplicación.
 
@@ -213,14 +219,18 @@ El proyecto cuenta con rutas principales para acceder a los módulos clave:
 /store/                                        -> Tienda y catálogo de repuestos
 /store/resumen-negocio/                        -> Cierre de caja, stock bajo, gráficos y análisis IA
 /workshop/vehiculo/nuevo/                      -> Registrar vehículo
+/workshop/vehiculos/historial/                 -> Hoja de vida por placa (solo taller)
 /workshop/orden/nueva/                         -> Crear nueva orden
 /workshop/orden/lista/                         -> Lista de órdenes filtrada por rol
 /workshop/orden/<id>/                          -> Detalle de orden y hoja de trabajo
 /workshop/orden/<id>/hoja-trabajo/             -> Guardar checklist y notas internas
+/workshop/orden/<id>/resumen-cierre/           -> Generar informe técnico de cierre IA
+/workshop/orden/<id>/archivar-expediente/      -> Guardar en carpeta de placa y enviar a archivo
 /workshop/orden/<id>/asistente-ia/             -> IA Ayudante conversacional del mecánico
 /workshop/orden/<id>/asistente-ia/pdf/         -> Exportar bitácora del IA Ayudante en PDF
-/workshop/pdf/<id>/                            -> Vista previa del PDF
-/workshop/pdf/<id>/descargar/                  -> Descarga del PDF
+/workshop/pdf/<id>/                            -> Vista previa del reporte para el cliente
+/workshop/pdf/<id>/descargar/                  -> Descarga del PDF para el cliente
+/workshop/pdf/<id>/expediente/                 -> Descarga del Expediente Técnico PDF (solo taller)
 /api/diagnostico/analizar/<id>/                -> Diagnóstico IA
 /api/diagnostico/resultado/<id>/               -> Resultado del análisis
 /api/distribucion/configurar/<id>/             -> Configuración de entrega
