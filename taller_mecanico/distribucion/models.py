@@ -57,6 +57,10 @@ class ConfiguracionRemitente(models.Model):
     telegram_bot_token = models.CharField('Token del bot Telegram', max_length=200, blank=True)
     telegram_bot_username = models.CharField('Usuario del bot Telegram (sin @)', max_length=80, blank=True)
     telegram_chat_id = models.CharField('Chat ID Telegram por defecto', max_length=80, blank=True)
+    chequeo_diario_activo = models.BooleanField('Activar chequeo diario automático', default=True)
+    chequeo_diario_hora = models.TimeField('Hora del chequeo diario', default='07:30')
+    chequeo_diario_ultimo_envio = models.DateField('Último chequeo diario enviado', null=True, blank=True)
+    email_soporte_alertas = models.EmailField('Correo de soporte (respaldo alertas)', blank=True)
     actualizado_en = models.DateTimeField('Actualizado', auto_now=True)
 
     class Meta:

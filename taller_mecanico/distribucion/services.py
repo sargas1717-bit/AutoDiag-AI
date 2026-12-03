@@ -601,6 +601,42 @@ def procesar_update_telegram(update):
     if not chat_id or not text:
         return {'procesado': False}
 
+    # Menú rápido para el chat del ADMIN_SISTEMA / taller
+    remitente_admin = ConfiguracionRemitente.objects.first()
+    if remitente_admin and remitente_admin.telegram_chat_id and str(remitente_admin.telegram_chat_id) == chat_id:
+        cmd_admin = text.strip().lower()
+        if cmd_admin in ('🩺 salud del sistema', '/salud'):
+            from accounts.healthcheck import TELEGRAM_ADMIN_KEYBOARD, diagnosticar_salud_sistema
+
+            diag = diagnosticar_salud_sistema()
+            enviar_mensaje_telegram_texto(chat_id, diag['resumen_texto'], reply_markup=TELEGRAM_ADMIN_KEYBOARD)
+            return {'procesado': True, 'comando_admin': 'salud'}
+        if cmd_admin in ('📦 stock bajo', '/stock'):
+            from accounts.healthcheck import TELEGRAM_ADMIN_KEYBOARD
+            from store.analytics import get_low_stock_items
+
+            bajos = get_low_stock_items(limit=12)
+            if bajos:
+                lineas = '\n'.join(f'- {b.product.name}: {b.quantity} u.' for b in bajos)
+                msg_stock = f'📦 Productos con stock bajo ({len(bajos)}):\n{lineas}'
+            else:
+                msg_stock = '📦 Todo el inventario está por encima del mínimo.'
+            enviar_mensaje_telegram_texto(chat_id, msg_stock, reply_markup=TELEGRAM_ADMIN_KEYBOARD)
+            return {'procesado': True, 'comando_admin': 'stock'}
+        if cmd_admin in ('💵 caja hoy', '/caja'):
+            from django.utils import timezone
+            from accounts.healthcheck import TELEGRAM_ADMIN_KEYBOARD
+            from store.analytics import build_business_summary
+
+            resumen = build_business_summary(target_date=timezone.localdate())
+            msg_caja = (
+                f'💵 Cierre parcial de hoy ({resumen["target_date"]:%d/%m/%Y}):\n'
+                f'Total cobrado: ${resumen["total_usd"]:.2f} USD\n'
+                f'Pagos registrados: {resumen["payments_count"]}'
+            )
+            enviar_mensaje_telegram_texto(chat_id, msg_caja, reply_markup=TELEGRAM_ADMIN_KEYBOARD)
+            return {'procesado': True, 'comando_admin': 'caja'}
+
     if text.startswith('/start'):
         partes = text.split(maxsplit=1)
         token_orden = partes[1].strip() if len(partes) > 1 else ''

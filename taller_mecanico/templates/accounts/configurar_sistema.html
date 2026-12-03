@@ -72,6 +72,33 @@
                 <button class="btn secondary" type="submit" name="action" value="test_telegram">Probar Telegram</button>
             </div>
         </form>
+
+        <hr style="border: 0; border-top: 1px solid var(--border); margin: 18px 0;">
+        <h3>Bot de Averías / Chequeo Diario</h3>
+        <p class="help">Envía un reporte de salud (BD, SMTP, Telegram, APIs IA y stock) a tu Telegram (y al correo de soporte si falla Telegram o hay averías).</p>
+        <form method="post" style="margin-top: 10px;">
+            {% csrf_token %}
+            <label style="display:flex; align-items:center; gap:8px; margin-bottom: 10px;">
+                <input type="checkbox" name="chequeo_diario_activo" {% if remitente.chequeo_diario_activo %}checked{% endif %} style="width:auto;">
+                Activar chequeo diario automático
+            </label>
+            <label class="field">
+                <span>Hora de envío (hora local del servidor)</span>
+                <input type="time" name="chequeo_diario_hora" value="{{ remitente.chequeo_diario_hora|time:'H:i'|default:'07:30' }}">
+            </label>
+            <label class="field">
+                <span>Correo de soporte (respaldo si falla Telegram)</span>
+                <input type="email" name="email_soporte_alertas" value="{{ remitente.email_soporte_alertas }}" placeholder="soporte@taller.com">
+            </label>
+            <p class="help">
+                Último envío: <strong>{% if remitente.chequeo_diario_ultimo_envio %}{{ remitente.chequeo_diario_ultimo_envio|date:"d/m/Y" }}{% else %}Aún no enviado{% endif %}</strong> ·
+                Comando PythonAnywhere: <code>python manage.py healthcheck_diario</code>
+            </p>
+            <div class="button-row">
+                <button class="btn primary" type="submit" name="action" value="save_healthcheck_cfg">Guardar horario</button>
+                <button class="btn secondary" type="submit" name="action" value="run_healthcheck_now">Ejecutar chequeo ahora</button>
+            </div>
+        </form>
     </article>
 
     <article class="card">

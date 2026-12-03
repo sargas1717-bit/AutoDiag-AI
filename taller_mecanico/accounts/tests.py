@@ -760,3 +760,54 @@ class AdminSistemaAndRecoveryTests(TestCase):
         page = self.client.get(reverse('configurar_sistema'))
         self.assertContains(page, 'Métricas de consumo por API (RPM · RPD · TPM · TPD)')
         self.assertContains(page, 'Gemini Ayudante 2')
+
+    def test_bot_averias_chequeo_diario_configurable_y_comando(self):
+        from datetime import datetime, time as dt_time
+        from unittest.mock import patch
+        from django.core import mail
+        from django.core.management import call_command
+        from django.test import override_settings
+        from django.utils import timezone
+        from distribucion.models import ConfiguracionRemitente
+        from .healthcheck import enviar_chequeo_diario
+
+        self.client.force_login(self.admin_sistema)
+        resp = self.client.post(reverse('configurar_sistema'), {
+            'action': 'save_healthcheck_cfg',
+            'chequeo_diario_activo': 'on',
+            'chequeo_diario_hora': '08:15',
+            'email_soporte_alertas': 'soporte@taller.test',
+        })
+        self.assertEqual(resp.status_code, 302)
+
+        rem = ConfiguracionRemitente.obtener()
+        self.assertTrue(rem.chequeo_diario_activo)
+        self.assertEqual(rem.chequeo_diario_hora, dt_time(8, 15))
+        self.assertEqual(rem.email_soporte_alertas, 'soporte@taller.test')
+        rem.telegram_chat_id = '5239438130'
+        rem.save()
+
+        # Antes de la hora configurada (07:00 < 08:15) se omite
+        tz = timezone.get_current_timezone()
+        temprano = timezone.make_aware(datetime(2026, 12, 3, 7, 0), tz)
+        with patch('accounts.healthcheck.timezone.localtime', return_value=temprano):
+            omitido = enviar_chequeo_diario(forzar=False)
+        self.assertTrue(omitido['omitido'])
+
+        # A la hora configurada (08:20 >= 08:15) envía por Telegram
+        en_hora = timezone.make_aware(datetime(2026, 12, 3, 8, 20), tz)
+        with patch('accounts.healthcheck.timezone.localtime', return_value=en_hora), patch(
+            'accounts.healthcheck.enviar_mensaje_telegram_texto', return_value=True
+        ) as mock_tg:
+            enviado = enviar_chequeo_diario(forzar=False)
+        self.assertTrue(enviado['enviado'])
+        self.assertTrue(enviado['tg_enviado'])
+        mock_tg.assert_called_once()
+
+        # Si Telegram falla en --forzar, envía correo de respaldo a email_soporte_alertas
+        with override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend'), patch(
+            'accounts.healthcheck.enviar_mensaje_telegram_texto', return_value=False
+        ):
+            call_command('healthcheck_diario', '--forzar')
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ['soporte@taller.test'])

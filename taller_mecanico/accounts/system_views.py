@@ -93,6 +93,45 @@ def configurar_sistema(request):
             messages.success(request, 'Configuración de Gmail SMTP y Telegram guardada.')
             return redirect('configurar_sistema')
 
+        if action == 'save_healthcheck_cfg':
+            from datetime import time as dt_time
+
+            remitente.chequeo_diario_activo = request.POST.get('chequeo_diario_activo') == 'on'
+            hora_raw = request.POST.get('chequeo_diario_hora', '07:30').strip()
+            try:
+                hh, mm = [int(x) for x in hora_raw.split(':')[:2]]
+                remitente.chequeo_diario_hora = dt_time(hh, mm)
+            except (ValueError, TypeError):
+                remitente.chequeo_diario_hora = dt_time(7, 30)
+            remitente.email_soporte_alertas = request.POST.get('email_soporte_alertas', '').strip()
+            remitente.save(update_fields=[
+                'chequeo_diario_activo',
+                'chequeo_diario_hora',
+                'email_soporte_alertas',
+                'actualizado_en',
+            ])
+            messages.success(
+                request,
+                f'Horario del bot de averías guardado ({remitente.chequeo_diario_hora:%H:%M}).',
+            )
+            return redirect('configurar_sistema')
+
+        if action == 'run_healthcheck_now':
+            from .healthcheck import enviar_chequeo_diario
+
+            res = enviar_chequeo_diario(forzar=True)
+            if res.get('enviado'):
+                messages.success(
+                    request,
+                    f'Chequeo ejecutado y enviado (Telegram={res["tg_enviado"]}, Correo={res["email_enviado"]}).',
+                )
+            else:
+                messages.warning(
+                    request,
+                    'Chequeo ejecutado, pero no se pudo enviar (verifica Chat ID de Telegram o correo de soporte).',
+                )
+            return redirect('configurar_sistema')
+
         if action == 'test_smtp':
             destino = (
                 request.POST.get('test_email', '').strip()
