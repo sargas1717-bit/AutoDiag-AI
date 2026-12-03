@@ -1317,11 +1317,7 @@ def generar_pdf(request, orden_id):
     return render(request, 'workshop/generar_pdf.html', {
         'title': f'Reporte {orden.codigo_orden}',
         'orden': orden,
-        'analisis': (
-            orden.analisis_ia.order_by('-creado_en', '-pk').first()
-            if puede_ver_diagnostico_ia(request.user, orden)
-            else None
-        ),
+        'analisis': None,
         'items_tienda': items_tienda,
         'total_presupuesto': orden.total_presupuesto,
         'importe_cobrable': orden.importe_cobrable,
@@ -1339,10 +1335,7 @@ def descargar_pdf(request, orden_id):
     if not puede_ver_orden(request.user, orden):
         raise PermissionDenied
 
-    pdf = construir_pdf(
-        orden,
-        incluir_diagnostico=puede_ver_diagnostico_ia(request.user, orden),
-    )
+    pdf = construir_pdf(orden, incluir_diagnostico=False)
     response = HttpResponse(pdf, content_type='application/pdf')
     response['Content-Disposition'] = (
         f'attachment; filename="{nombre_archivo_pdf(orden)}"'
