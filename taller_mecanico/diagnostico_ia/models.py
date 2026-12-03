@@ -76,6 +76,7 @@ class ConfiguracionAPIIA(models.Model):
         DIAGNOSTICO = 'diagnostico', 'Diagnóstico de síntomas'
         ASISTENTE_MECANICO = 'asistente_mecanico', 'Ayudante de mecánico'
         CIERRE_CAJA = 'cierre_caja', 'Cierre de caja y analítica'
+        DECISIONES = 'decisiones', 'Decisiones / Clasificación (Gemini Decision 1)'
         GENERAL = 'general', 'Respaldo general'
 
     class Proveedor(models.TextChoices):

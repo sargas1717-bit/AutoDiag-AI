@@ -709,6 +709,17 @@
                             {% csrf_token %}
                             <button class="btn primary" type="submit">Enviar reporte</button>
                         </form>
+                        <form method="post" action="{% url 'verificar_vinculacion_telegram' orden.pk %}">
+                            {% csrf_token %}
+                            <button class="btn secondary" type="submit">Verificar Telegram</button>
+                        </form>
+                    </div>
+                {% endif %}
+                {% if telegram_deep_link %}
+                    <div class="result" style="margin-top: 12px;">
+                        <p><strong>Enlace de vinculación Telegram para el cliente:</strong></p>
+                        <p><a href="{{ telegram_deep_link }}" target="_blank" rel="noopener">{{ telegram_deep_link }}</a></p>
+                        <p class="help">Al abrirlo y pulsar <strong>Iniciar</strong> en Telegram, el Chat ID del cliente queda guardado automáticamente en esta orden.</p>
                     </div>
                 {% endif %}
                 <div class="button-row">

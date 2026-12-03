@@ -2,9 +2,12 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
+import json
 
 from accounts.decorators import rol_requerido
 from accounts.models import PerfilUsuario
@@ -15,9 +18,12 @@ from .forms import ConfiguracionDistribucionForm, ConfiguracionRemitenteForm
 from .models import ConfiguracionDistribucion, ConfiguracionRemitente
 from .services import enviar_reporte as ejecutar_envio
 from .services import (
+    DistribucionError,
     construir_mensaje_whatsapp,
     construir_url_whatsapp,
     obtener_telefono_whatsapp,
+    procesar_update_telegram,
+    sincronizar_vinculaciones_telegram,
 )
 
 @rol_requerido(PerfilUsuario.Rol.ADMIN, PerfilUsuario.Rol.ASESOR)
@@ -29,6 +35,10 @@ def configurar_distribucion(request, orden_id):
     initial = {}
     if not config.email_destino and orden.cliente_id:
         initial['email_destino'] = orden.cliente.email
+    if not config.chat_telegram_id and orden.cliente_id:
+        perfil_cli = getattr(orden.cliente, 'perfil', None)
+        if perfil_cli and perfil_cli.telegram_chat_id:
+            initial['chat_telegram_id'] = perfil_cli.telegram_chat_id
     if not config.telefono_whatsapp:
         initial['telefono_whatsapp'] = obtener_telefono_whatsapp(orden)
     form = ConfiguracionDistribucionForm(
@@ -141,3 +151,38 @@ def abrir_whatsapp(request, orden_id):
         telefono_taller=contacto.telefono_whatsapp,
     )
     return redirect(construir_url_whatsapp(telefono, mensaje))
+
+
+@csrf_exempt
+@require_POST
+def telegram_webhook(request):
+    try:
+        update = json.loads(request.body.decode('utf-8')) if request.body else {}
+    except (ValueError, UnicodeDecodeError):
+        return JsonResponse({'ok': False, 'error': 'JSON inválido'}, status=400)
+    res = procesar_update_telegram(update)
+    return JsonResponse({'ok': True, **res})
+
+
+@login_required
+@require_POST
+def verificar_vinculacion_telegram(request, orden_id):
+    if not es_admin_operativo(request.user):
+        raise PermissionDenied
+    orden = get_object_or_404(OrdenFalla, pk=orden_id)
+    try:
+        vinculados = sincronizar_vinculaciones_telegram()
+    except DistribucionError as exc:
+        messages.error(request, str(exc))
+    else:
+        config = ConfiguracionDistribucion.objects.filter(orden=orden).first()
+        if config and config.chat_telegram_id:
+            messages.success(
+                request,
+                f'Telegram vinculado para {orden.codigo_orden} (Chat ID: {config.chat_telegram_id}).',
+            )
+        elif vinculados:
+            messages.info(request, f'Se sincronizaron {vinculados} vinculación(es), pero esta orden aún no pulsa /start.')
+        else:
+            messages.info(request, 'Aún no hay mensajes /start nuevos para esta orden.')
+    return redirect(f'{reverse("orden_detalle", args=[orden.pk])}#distribucion')

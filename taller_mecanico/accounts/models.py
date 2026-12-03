@@ -25,6 +25,7 @@ class PerfilUsuario(models.Model):
     telefono = models.CharField('Teléfono', max_length=30, blank=True)
     especialidad = models.CharField('Especialidad', max_length=100, blank=True)
     taller = models.CharField('Taller', max_length=100, blank=True)
+    telegram_chat_id = models.CharField('Chat ID Telegram', max_length=80, blank=True)
     ultima_actividad = models.DateTimeField('Última actividad', null=True, blank=True)
 
     class Meta:

@@ -59,5 +59,16 @@
         <p class="empty">El presupuesto todavía no está disponible.</p>
     {% endif %}
     <p class="subtitle">Importe cobrable (solo partidas aprobadas): <strong>${{ importe_cobrable|floatformat:2 }}</strong></p>
+
+    {% if telegram_deep_link %}
+        <div class="result" style="margin-top: 14px;">
+            {% if telegram_vinculado %}
+                <p><strong>✅ Telegram vinculado:</strong> recibirás tus reportes y avisos directamente en tu Telegram.</p>
+            {% else %}
+                <p><strong>¿Quieres recibir tus reportes por Telegram?</strong></p>
+                <a class="btn primary" href="{{ telegram_deep_link }}" target="_blank" rel="noopener">Vincular mi Telegram</a>
+            {% endif %}
+        </div>
+    {% endif %}
 </div>
 {% endblock %}

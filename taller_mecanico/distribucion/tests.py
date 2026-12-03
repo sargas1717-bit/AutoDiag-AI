@@ -275,3 +275,125 @@ class EnvioTests(BaseDistribucionTest):
         response = self.client.post(reverse('enviar_reporte', args=[self.orden.pk]))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Envío completado')
+
+    @patch('distribucion.services.enviar_mensaje_telegram_texto', return_value=True)
+    def test_webhook_start_vincula_chat_cliente_y_seguimiento(self, mock_send):
+        import json
+
+        remitente = ConfiguracionRemitente.obtener()
+        remitente.telegram_bot_username = 'AutoDiagTestBot'
+        remitente.save()
+
+        # En seguimiento público aparece el enlace directo de vinculación
+        seg = self.client.get(reverse('seguimiento_publico', args=[self.orden.token_publico]))
+        self.assertEqual(seg.status_code, 200)
+        self.assertContains(seg, f'https://t.me/AutoDiagTestBot?start={self.orden.token_publico}')
+
+        # Webhook recibe /start <token_publico>
+        resp = self.client.post(
+            reverse('telegram_webhook'),
+            data=json.dumps({
+                'message': {
+                    'chat': {'id': 987654321},
+                    'text': f'/start {self.orden.token_publico}',
+                }
+            }),
+            content_type='application/json',
+        )
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.json()
+        self.assertTrue(payload['vinculado'])
+
+        cfg = ConfiguracionDistribucion.objects.get(orden=self.orden)
+        self.assertEqual(cfg.chat_telegram_id, '987654321')
+        self.orden.cliente.perfil.refresh_from_db()
+        self.assertEqual(self.orden.cliente.perfil.telegram_chat_id, '987654321')
+        mock_send.assert_called_once()
+
+    @patch('distribucion.services.enviar_mensaje_telegram_texto', return_value=True)
+    def test_webhook_mensaje_cliente_usa_gemini_decisiones(self, mock_send):
+        import json
+        from diagnostico_ia.models import ConfiguracionAPIIA
+
+        ConfiguracionDistribucion.objects.create(
+            orden=self.orden,
+            metodo='TELEGRAM',
+            chat_telegram_id='555000111',
+        )
+        remitente = ConfiguracionRemitente.obtener()
+        remitente.telegram_chat_id = '999888777'
+        remitente.save()
+
+        ConfiguracionAPIIA.objects.create(
+            nombre='Decision Test',
+            modulo=ConfiguracionAPIIA.Modulo.DECISIONES,
+            proveedor=ConfiguracionAPIIA.Proveedor.GEMINI,
+            modelo='gemini-decision-1',
+            api_key='fake-key',
+            prioridad=1,
+        )
+
+        with patch(
+            'diagnostico_ia.api_pool._post_json',
+            return_value={
+                'candidates': [{'content': {'parts': [{'text': '{"intencion":"APROBAR_PRESUPUESTO","urgencia":"ALTA","confianza":0.95}'}]}}],
+                'usageMetadata': {'promptTokenCount': 10, 'candidatesTokenCount': 10, 'totalTokenCount': 20},
+            },
+        ):
+            resp = self.client.post(
+                reverse('telegram_webhook'),
+                data=json.dumps({
+                    'message': {
+                        'chat': {'id': 555000111},
+                        'text': 'Sí apruebo el presupuesto, háganlo hoy mismo por favor',
+                    }
+                }),
+                content_type='application/json',
+            )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data['clasificacion']['intencion'], 'APROBAR_PRESUPUESTO')
+        self.assertEqual(data['clasificacion']['urgencia'], 'ALTA')
+        mock_send.assert_called_once()
+        self.assertIn('APROBAR_PRESUPUESTO', mock_send.call_args[0][1])
+
+    @patch('distribucion.services.enviar_telegram')
+    @patch('distribucion.services.enviar_mensaje_telegram_texto', return_value=True)
+    def test_webhook_botones_menu_cliente_telegram(self, mock_send, mock_pdf_send):
+        import json
+
+        ConfiguracionDistribucion.objects.create(
+            orden=self.orden,
+            metodo='TELEGRAM',
+            chat_telegram_id='444333222',
+        )
+
+        # Estado de mi orden
+        r1 = self.client.post(
+            reverse('telegram_webhook'),
+            data=json.dumps({'message': {'chat': {'id': 444333222}, 'text': '📊 Estado de mi orden'}}),
+            content_type='application/json',
+        )
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r1.json()['comando'], 'estado')
+        self.assertIn(self.orden.codigo_orden, mock_send.call_args[0][1])
+        self.assertIn('reply_markup', mock_send.call_args[1])
+
+        # Presupuesto
+        r2 = self.client.post(
+            reverse('telegram_webhook'),
+            data=json.dumps({'message': {'chat': {'id': 444333222}, 'text': '💰 Presupuesto'}}),
+            content_type='application/json',
+        )
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(r2.json()['comando'], 'presupuesto')
+
+        # Recibir PDF
+        r3 = self.client.post(
+            reverse('telegram_webhook'),
+            data=json.dumps({'message': {'chat': {'id': 444333222}, 'text': '📄 Recibir PDF'}}),
+            content_type='application/json',
+        )
+        self.assertEqual(r3.status_code, 200)
+        self.assertEqual(r3.json()['comando'], 'pdf')
+        mock_pdf_send.assert_called_once()

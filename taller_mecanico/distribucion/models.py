@@ -55,6 +55,7 @@ class ConfiguracionRemitente(models.Model):
     smtp_use_tls = models.BooleanField('Usar TLS', default=True)
     smtp_use_ssl = models.BooleanField('Usar SSL', default=False)
     telegram_bot_token = models.CharField('Token del bot Telegram', max_length=200, blank=True)
+    telegram_bot_username = models.CharField('Usuario del bot Telegram (sin @)', max_length=80, blank=True)
     telegram_chat_id = models.CharField('Chat ID Telegram por defecto', max_length=80, blank=True)
     actualizado_en = models.DateTimeField('Actualizado', auto_now=True)
 

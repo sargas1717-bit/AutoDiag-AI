@@ -219,3 +219,51 @@ def metricas_consumo_api(api_config, ahora=None):
         'tpd': tpd,
         'errores_hoy': errores_hoy,
     }
+
+
+def clasificar_intencion_mensaje(texto_cliente):
+    """Usa el módulo 'decisiones' (Gemini Decision 1 u otro asignado) para clasificar intención.
+
+    Devuelve dict {'intencion', 'urgencia', 'confianza'} o None si no hay API de decisiones
+    configurada o si ocurre algún error (nunca bloquea el flujo de mensajería).
+    """
+    texto_limpio = (texto_cliente or '').strip()
+    if not texto_limpio:
+        return None
+    apis = list(
+        ConfiguracionAPIIA.objects.filter(
+            activa=True,
+            modulo=ConfiguracionAPIIA.Modulo.DECISIONES,
+        ).order_by('prioridad', 'pk')
+    )
+    if not apis:
+        return None
+
+    system_prompt = (
+        'Eres un clasificador ultrarrápido de mensajes de clientes de taller automotriz. '
+        'Responde únicamente con JSON válido sin markdown ni texto adicional: '
+        '{"intencion": "APROBAR_PRESUPUESTO|RECHAZAR_O_QUEJA|CONSULTA_ESTADO|CITA_RETIRO|OTRO", '
+        '"urgencia": "ALTA|MEDIA|BAJA", "confianza": 0.0}'
+    )
+    for api_cfg in apis:
+        try:
+            raw, _ = llamar_api_individual(
+                api_cfg,
+                prompt=f'Mensaje del cliente: {texto_limpio[:500]}',
+                system_instruction=system_prompt,
+                generation_config={'temperature': 0.0, 'maxOutputTokens': 120},
+                timeout=12,
+            )
+            cleaned = raw.strip().strip('`')
+            if cleaned.lower().startswith('json'):
+                cleaned = cleaned[4:].strip()
+            data = json.loads(cleaned)
+            if isinstance(data, dict) and data.get('intencion'):
+                return {
+                    'intencion': str(data.get('intencion', 'OTRO')).upper(),
+                    'urgencia': str(data.get('urgencia', 'MEDIA')).upper(),
+                    'confianza': float(data.get('confianza') or 0.0),
+                }
+        except Exception:
+            continue
+    return None

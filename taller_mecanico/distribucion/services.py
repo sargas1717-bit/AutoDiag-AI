@@ -454,3 +454,239 @@ def enviar_reporte(
         'nombre_archivo': nombre,
         'resultados': resultados,
     }
+
+
+def obtener_telegram_token():
+    remitente = ConfiguracionRemitente.objects.first()
+    return (
+        (remitente.telegram_bot_token if remitente and remitente.telegram_bot_token else '')
+        or os.environ.get('TELEGRAM_BOT_TOKEN')
+        or getattr(settings, 'TELEGRAM_BOT_TOKEN', '')
+    ).strip()
+
+
+def obtener_bot_username(remitente=None):
+    remitente = remitente or ConfiguracionRemitente.objects.first()
+    if remitente and remitente.telegram_bot_username:
+        return remitente.telegram_bot_username.strip().lstrip('@')
+    token = obtener_telegram_token()
+    if not token:
+        return ''
+    try:
+        req = urllib.request.Request(f'https://api.telegram.org/bot{token}/getMe', method='GET')
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+        username = ((data.get('result') or {}).get('username') or '').strip().lstrip('@')
+        if username and remitente:
+            remitente.telegram_bot_username = username
+            remitente.save(update_fields=['telegram_bot_username'])
+        return username
+    except Exception:
+        return ''
+
+
+def construir_enlace_telegram_orden(orden):
+    """Devuelve https://t.me/<bot>?start=<token_publico> si hay bot y token de orden."""
+    if not orden or not orden.token_publico:
+        return ''
+    username = obtener_bot_username()
+    if not username:
+        return ''
+    return f'https://t.me/{username}?start={orden.token_publico}'
+
+
+TELEGRAM_CLIENTE_KEYBOARD = {
+    'keyboard': [
+        [{'text': '📊 Estado de mi orden'}, {'text': '💰 Presupuesto'}],
+        [{'text': '📄 Recibir PDF'}, {'text': '💬 Hablar con asesor'}],
+    ],
+    'resize_keyboard': True,
+    'is_persistent': True,
+}
+
+
+def enviar_mensaje_telegram_texto(chat_id, texto, reply_markup=None):
+    token = obtener_telegram_token()
+    if not token or not chat_id or not texto:
+        return False
+    body = {'chat_id': str(chat_id), 'text': str(texto)}
+    if reply_markup is not None:
+        body['reply_markup'] = reply_markup
+    payload = json.dumps(body).encode('utf-8')
+    req = urllib.request.Request(
+        f'https://api.telegram.org/bot{token}/sendMessage',
+        data=payload,
+        headers={'Content-Type': 'application/json'},
+        method='POST',
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+        return bool(data.get('ok'))
+    except Exception:
+        return False
+
+
+def _responder_comando_cliente_telegram(orden, chat_id, text):
+    """Atiende los botones persistentes del menú de Telegram para el cliente."""
+    cmd = text.strip().lower()
+    if cmd in ('📊 estado de mi orden', '/estado'):
+        mecanico = _mecanico_nombre(orden)
+        msg = (
+            f'📊 Orden {orden.codigo_orden}\n'
+            f'Vehículo: {orden.vehiculo} ({orden.vehiculo.placa})\n'
+            f'Estado actual: {orden.get_estado_display()}\n'
+            f'Mecánico: {mecanico}\n'
+            f'Última actualización: {orden.actualizado_en:%d/%m/%Y %H:%M}'
+        )
+        enviar_mensaje_telegram_texto(chat_id, msg, reply_markup=TELEGRAM_CLIENTE_KEYBOARD)
+        return {'procesado': True, 'comando': 'estado', 'orden': orden.codigo_orden}
+
+    if cmd in ('💰 presupuesto', '/presupuesto'):
+        items = list(orden.items_presupuesto.all())
+        if items:
+            lineas = '\n'.join(
+                f'- {it.descripcion} (x{it.cantidad}): ${it.subtotal:.2f} '
+                f'[{"Aprobado" if it.aprobado_cliente else "Pendiente"}]'
+                for it in items
+            )
+            msg = (
+                f'💰 Presupuesto · {orden.codigo_orden}\n'
+                f'{lineas}\n\n'
+                f'Total estimado: ${orden.total_presupuesto:.2f}\n'
+                f'Importe aprobado: ${orden.importe_cobrable:.2f}'
+            )
+        else:
+            msg = f'💰 Orden {orden.codigo_orden}: el presupuesto todavía está en elaboración.'
+        enviar_mensaje_telegram_texto(chat_id, msg, reply_markup=TELEGRAM_CLIENTE_KEYBOARD)
+        return {'procesado': True, 'comando': 'presupuesto', 'orden': orden.codigo_orden}
+
+    if cmd in ('📄 recibir pdf', '/pdf'):
+        try:
+            pdf = construir_pdf(orden, incluir_diagnostico=False)
+            enviar_telegram(
+                pdf,
+                nombre_archivo_pdf(orden),
+                chat_id,
+                caption=f'📄 Reporte de tu orden {orden.codigo_orden} ({orden.vehiculo.placa})',
+            )
+            return {'procesado': True, 'comando': 'pdf', 'orden': orden.codigo_orden}
+        except Exception as exc:
+            enviar_mensaje_telegram_texto(
+                chat_id,
+                f'No se pudo enviar el PDF en este momento ({exc}).',
+                reply_markup=TELEGRAM_CLIENTE_KEYBOARD,
+            )
+            return {'procesado': True, 'comando': 'pdf_error', 'orden': orden.codigo_orden}
+
+    if cmd in ('💬 hablar con asesor', '/asesor'):
+        enviar_mensaje_telegram_texto(
+            chat_id,
+            '💬 Escribe tu mensaje aquí abajo y se lo enviaremos de inmediato al asesor del taller.',
+            reply_markup=TELEGRAM_CLIENTE_KEYBOARD,
+        )
+        return {'procesado': True, 'comando': 'asesor', 'orden': orden.codigo_orden}
+
+    return None
+
+
+def procesar_update_telegram(update):
+    """Procesa un update entrante de Telegram (/start <token> o mensaje del cliente)."""
+    from workshop.models import OrdenFalla
+
+    message = update.get('message') or update.get('edited_message') or {}
+    chat = message.get('chat') or {}
+    chat_id = str(chat.get('id') or '').strip()
+    text = (message.get('text') or '').strip()
+    if not chat_id or not text:
+        return {'procesado': False}
+
+    if text.startswith('/start'):
+        partes = text.split(maxsplit=1)
+        token_orden = partes[1].strip() if len(partes) > 1 else ''
+        if not token_orden:
+            enviar_mensaje_telegram_texto(
+                chat_id,
+                'Hola. Abre el enlace desde tu orden de taller para vincular tus notificaciones.',
+            )
+            return {'procesado': True, 'vinculado': False}
+
+        orden = OrdenFalla.objects.select_related('cliente', 'vehiculo').filter(
+            token_publico=token_orden
+        ).first()
+        if not orden:
+            enviar_mensaje_telegram_texto(
+                chat_id,
+                'No encontramos esa orden. Solicita un enlace actualizado al taller.',
+            )
+            return {'procesado': True, 'vinculado': False}
+
+        config, _ = ConfiguracionDistribucion.objects.get_or_create(orden=orden)
+        config.chat_telegram_id = chat_id
+        config.save(update_fields=['chat_telegram_id', 'actualizado_en'])
+
+        if orden.cliente_id:
+            perfil = getattr(orden.cliente, 'perfil', None)
+            if perfil and perfil.telegram_chat_id != chat_id:
+                perfil.telegram_chat_id = chat_id
+                perfil.save(update_fields=['telegram_chat_id'])
+
+        enviar_mensaje_telegram_texto(
+            chat_id,
+            f'✅ ¡Listo! Vinculamos tu Telegram a la orden {orden.codigo_orden} ({orden.vehiculo}). '
+            'Usa los botones de abajo para consultar estado, presupuesto o descargar tu PDF.',
+            reply_markup=TELEGRAM_CLIENTE_KEYBOARD,
+        )
+        return {'procesado': True, 'vinculado': True, 'orden': orden.codigo_orden, 'chat_id': chat_id}
+
+    # Mensaje regular del cliente ya vinculado
+    orden = (
+        OrdenFalla.objects.select_related('vehiculo', 'cliente', 'mecanico_asignado')
+        .prefetch_related('items_presupuesto')
+        .filter(config_distribucion__chat_telegram_id=chat_id)
+        .order_by('-creado_en', '-pk')
+        .first()
+    )
+    if not orden:
+        return {'procesado': False}
+
+    cmd_res = _responder_comando_cliente_telegram(orden, chat_id, text)
+    if cmd_res is not None:
+        return cmd_res
+
+    from diagnostico_ia.api_pool import clasificar_intencion_mensaje
+
+    clasif = clasificar_intencion_mensaje(text)
+    remitente = ConfiguracionRemitente.objects.first()
+    if remitente and remitente.telegram_chat_id and str(remitente.telegram_chat_id) != chat_id:
+        etiqueta = (
+            f' [{clasif["intencion"]} · Urgencia {clasif["urgencia"]}]'
+            if clasif
+            else ''
+        )
+        enviar_mensaje_telegram_texto(
+            remitente.telegram_chat_id,
+            f'📩 Mensaje de cliente por Telegram ({orden.codigo_orden} · {orden.vehiculo.placa}){etiqueta}:\n{text}',
+        )
+    return {'procesado': True, 'orden': orden.codigo_orden, 'clasificacion': clasif}
+
+
+def sincronizar_vinculaciones_telegram():
+    """Consulta getUpdates de Telegram (útil en local) y vincula /start pendientes."""
+    token = obtener_telegram_token()
+    if not token:
+        raise DistribucionError('No hay token de bot Telegram configurado.')
+
+    req = urllib.request.Request(f'https://api.telegram.org/bot{token}/getUpdates', method='GET')
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+    except Exception as exc:
+        raise DistribucionError(f'No se pudo consultar Telegram: {exc}') from exc
+
+    vinculados = 0
+    for upd in data.get('result') or []:
+        res = procesar_update_telegram(upd)
+        if res.get('vinculado'):
+            vinculados += 1
+    return vinculados

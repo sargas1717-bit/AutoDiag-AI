@@ -85,6 +85,9 @@ def configurar_sistema(request):
             new_tg_token = request.POST.get('telegram_bot_token', '').strip()
             if new_tg_token:
                 remitente.telegram_bot_token = new_tg_token
+            remitente.telegram_bot_username = (
+                request.POST.get('telegram_bot_username', '').strip().lstrip('@')
+            )
             remitente.telegram_chat_id = request.POST.get('telegram_chat_id', '').strip()
             remitente.save()
             messages.success(request, 'Configuración de Gmail SMTP y Telegram guardada.')

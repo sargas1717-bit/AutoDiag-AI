@@ -387,8 +387,18 @@ def orden_detalle(request, orden_id):
             if admin_operativo
             else None
         ),
+        'telegram_deep_link': _telegram_deep_link_seguro(orden),
     }
     return render(request, 'workshop/orden_detalle.html', context)
+
+
+def _telegram_deep_link_seguro(orden):
+    from distribucion.services import construir_enlace_telegram_orden
+
+    try:
+        return construir_enlace_telegram_orden(orden)
+    except Exception:
+        return ''
 
 
 def _construir_recordatorio_aprobacion(request, orden, store_items, config_distribucion):
@@ -1398,6 +1408,10 @@ def seguimiento_publico(request, token):
             (item.subtotal for item in orden.items_presupuesto.all()), Decimal('0')
         ),
         'importe_cobrable': orden.importe_cobrable,
+        'telegram_deep_link': _telegram_deep_link_seguro(orden),
+        'telegram_vinculado': bool(
+            getattr(getattr(orden, 'config_distribucion', None), 'chat_telegram_id', '')
+        ),
     })
 
 

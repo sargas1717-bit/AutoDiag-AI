@@ -55,9 +55,16 @@
                 <input type="password" name="telegram_bot_token" placeholder="Dejar vacío para conservar el actual">
             </label>
             <label class="field">
-                <span>Chat ID por defecto</span>
+                <span>Usuario del bot Telegram (para enlace directo de clientes)</span>
+                <input type="text" name="telegram_bot_username" value="{{ remitente.telegram_bot_username }}" placeholder="AutoDiagTallerBot (sin @)">
+            </label>
+            <label class="field">
+                <span>Chat ID por defecto (taller / alertas)</span>
                 <input type="text" name="telegram_chat_id" value="{{ remitente.telegram_chat_id }}">
             </label>
+            <p class="help" style="margin: 2px 0 8px;">
+                Webhook Telegram (para PythonAnywhere): <code>/api/distribucion/telegram/webhook/</code>
+            </p>
 
             <div class="button-row">
                 <button class="btn primary" type="submit" name="action" value="save_smtp">Guardar correo y Telegram</button>
