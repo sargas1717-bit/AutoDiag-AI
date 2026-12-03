@@ -557,25 +557,64 @@ def guardar_hoja_trabajo(request, orden_id):
     return redirect(f'{reverse("orden_detalle", args=[orden.pk])}#hoja-trabajo')
 
 
-def _extraer_memoria_clave(texto):
-    """Separa la línea opcional MEMORIA_CLAVE: del texto visible para el mecánico."""
+def _validar_acciones_checklist(raw_acciones):
+    """Valida y normaliza acciones propuestas para HojaTrabajoTaller.checklist."""
+    items_map = dict(HojaTrabajoTaller.CHECKLIST_ITEMS)
+    estados_validos = {codigo for codigo, _ in HojaTrabajoTaller.ESTADO_ITEM_CHOICES}
+    resultado = []
+    vistos = set()
+    if not isinstance(raw_acciones, list):
+        return resultado
+    for entry in raw_acciones:
+        if not isinstance(entry, dict):
+            continue
+        clave = str(entry.get('clave') or '').strip().lower()
+        if clave not in items_map or clave in vistos:
+            continue
+        estado = str(entry.get('estado') or 'PENDIENTE').strip().upper()
+        if estado not in estados_validos:
+            estado = 'PENDIENTE'
+        nota = str(entry.get('nota') or '').strip()[:250]
+        vistos.add(clave)
+        resultado.append({
+            'clave': clave,
+            'etiqueta': items_map[clave],
+            'estado': estado,
+            'nota': nota,
+        })
+    return resultado
+
+
+def _extraer_metadatos_asistente(texto):
+    """Separa MEMORIA_CLAVE: y ACCION_CHECKLIST: del texto visible para el mecánico."""
     lineas_visibles = []
     nueva_clave = None
+    acciones = []
     for linea in (texto or '').splitlines():
         limpia = linea.strip()
-        if limpia.upper().startswith('MEMORIA_CLAVE:'):
+        upper = limpia.upper()
+        if upper.startswith('MEMORIA_CLAVE:'):
             valor = limpia.split(':', 1)[1].strip()
             if valor:
                 nueva_clave = valor[:450]
             continue
+        if upper.startswith('ACCION_CHECKLIST:'):
+            raw_json = limpia.split(':', 1)[1].strip()
+            try:
+                acciones = _validar_acciones_checklist(json.loads(raw_json))
+            except (ValueError, TypeError):
+                acciones = []
+            continue
         lineas_visibles.append(linea)
-    return '\n'.join(lineas_visibles).strip(), nueva_clave
+    return '\n'.join(lineas_visibles).strip(), nueva_clave, acciones
 
 
 def _registrar_turno_asistente(hoja, user, pregunta, respuesta_raw, modelo_label):
     from store.analytics import _clean_ai_text
 
-    respuesta_visible, nueva_clave = _extraer_memoria_clave(_clean_ai_text(respuesta_raw))
+    respuesta_visible, nueva_clave, acciones = _extraer_metadatos_asistente(
+        _clean_ai_text(respuesta_raw)
+    )
     hoja.agregar_turno_chat('user', pregunta)
     hoja.agregar_turno_chat('assistant', respuesta_visible, modelo=modelo_label)
     if nueva_clave:
@@ -587,7 +626,41 @@ def _registrar_turno_asistente(hoja, user, pregunta, respuesta_raw, modelo_label
         'respuesta': respuesta_visible,
         'modelo': modelo_label,
         'memoria_clave': hoja.memoria_clave,
+        'acciones_sugeridas': acciones,
     }
+
+
+@login_required
+@require_POST
+def aplicar_acciones_hoja_trabajo(request, orden_id):
+    orden = get_object_or_404(OrdenFalla, pk=orden_id)
+    if not puede_gestionar_diagnostico_ia(request.user, orden):
+        raise PermissionDenied
+
+    try:
+        data = json.loads(request.body.decode('utf-8')) if request.body else {}
+    except (ValueError, UnicodeDecodeError):
+        data = {}
+
+    acciones = _validar_acciones_checklist(data.get('acciones') or [])
+    if not acciones:
+        return JsonResponse({'ok': False, 'error': 'No hay acciones válidas para aplicar.'}, status=400)
+
+    hoja, _ = HojaTrabajoTaller.objects.get_or_create(orden=orden)
+    checklist_actual = dict(hoja.checklist) if isinstance(hoja.checklist, dict) else {}
+    for acc in acciones:
+        checklist_actual[acc['clave']] = {
+            'estado': acc['estado'],
+            'nota': acc['nota'],
+        }
+    hoja.checklist = checklist_actual
+    hoja.actualizado_por = request.user
+    hoja.save(update_fields=['checklist', 'actualizado_por', 'actualizado_en'])
+    return JsonResponse({
+        'ok': True,
+        'aplicadas': acciones,
+        'checklist': hoja.checklist,
+    })
 
 
 @login_required
@@ -654,7 +727,10 @@ def asistente_mecanico_ia(request, orden_id):
         'Usa texto plano limpio en español (sin asteriscos ** ni LaTeX). '
         'Si en esta respuesta se confirma un hallazgo técnico clave, medición o decisión importante para recordar en turnos futuros, '
         'agrega al final una única línea con el formato exacto: MEMORIA_CLAVE: <resumen compacto acumulado de máximo 300 caracteres>. '
-        'Si no hay nada nuevo clave que recordar, no incluyas esa línea.'
+        'Si además el mecánico confirmó resultados reales de inspección (no cuando solo pregunta qué revisar), '
+        'agrega una última línea con JSON válido en una sola línea: '
+        'ACCION_CHECKLIST: [{"clave":"frenos|fluidos|bateria|suspension|neumaticos|motor","estado":"OK|ATENCION|CRITICO|PENDIENTE","nota":"observación breve"}]. '
+        'Si no hay hallazgos confirmados para actualizar el checklist, no incluyas ACCION_CHECKLIST.'
     )
     prompt = (
         f'Vehículo: {orden.vehiculo.marca} {orden.vehiculo.modelo} {orden.vehiculo.anio} '

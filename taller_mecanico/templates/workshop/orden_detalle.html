@@ -1060,6 +1060,72 @@
                 list.scrollTop = list.scrollHeight;
             }
 
+            function appendActionsCard(acciones) {
+                if (!Array.isArray(acciones) || !acciones.length) return;
+                const card = document.createElement('div');
+                card.className = 'mech-ai-msg bot';
+                card.style.borderColor = 'rgba(245, 158, 11, 0.55)';
+                card.style.background = 'rgba(245, 158, 11, 0.08)';
+
+                const title = document.createElement('div');
+                title.style.fontWeight = '700';
+                title.style.fontSize = '0.8rem';
+                title.style.color = '#fde68a';
+                title.textContent = 'Sugerencia para Hoja de Trabajo:';
+                card.appendChild(title);
+
+                const ul = document.createElement('ul');
+                ul.style.margin = '6px 0 8px 16px';
+                ul.style.padding = '0';
+                ul.style.fontSize = '0.78rem';
+                acciones.forEach((a) => {
+                    const li = document.createElement('li');
+                    li.textContent = a.etiqueta + ' → ' + a.estado + (a.nota ? ' (' + a.nota + ')' : '');
+                    ul.appendChild(li);
+                });
+                card.appendChild(ul);
+
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'btn primary';
+                btn.style.fontSize = '0.78rem';
+                btn.style.padding = '6px 10px';
+                btn.textContent = '✓ Aplicar ' + acciones.length + ' cambio(s) a Hoja de Trabajo';
+                btn.addEventListener('click', async () => {
+                    btn.disabled = true;
+                    btn.textContent = 'Aplicando...';
+                    try {
+                        const r = await fetch("{% url 'aplicar_acciones_hoja_trabajo' orden.pk %}", {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'X-CSRFToken': getCookie('csrftoken'),
+                            },
+                            body: JSON.stringify({ acciones }),
+                        });
+                        const res = await r.json();
+                        if (res.ok) {
+                            acciones.forEach((a) => {
+                                const sel = document.querySelector('select[name="chk_estado_' + a.clave + '"]');
+                                const inp = document.querySelector('input[name="chk_nota_' + a.clave + '"]');
+                                if (sel) sel.value = a.estado;
+                                if (inp && a.nota) inp.value = a.nota;
+                            });
+                            btn.textContent = '✓ Aplicado a Hoja de Trabajo';
+                        } else {
+                            btn.disabled = false;
+                            btn.textContent = 'Reintentar aplicar';
+                        }
+                    } catch (e) {
+                        btn.disabled = false;
+                        btn.textContent = 'Error · Reintentar';
+                    }
+                });
+                card.appendChild(btn);
+                list.appendChild(card);
+                list.scrollTop = list.scrollHeight;
+            }
+
             function stopSpeaking() {
                 if ('speechSynthesis' in window) {
                     window.speechSynthesis.cancel();
@@ -1113,6 +1179,9 @@
                     const data = await resp.json();
                     if (data.ok) {
                         appendMsg(data.respuesta, 'bot', data.modelo || '');
+                        if (data.acciones_sugeridas && data.acciones_sugeridas.length) {
+                            appendActionsCard(data.acciones_sugeridas);
+                        }
                         if (data.memoria_clave) {
                             memoryText.textContent = data.memoria_clave;
                             memoryBar.hidden = false;

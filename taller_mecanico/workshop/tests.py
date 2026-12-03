@@ -506,3 +506,76 @@ class HistorialCambioOrdenTests(TestCase):
             ruta_esperada.parent.rmdir()
         except OSError:
             pass
+
+    def test_asistente_ia_propone_y_aplica_acciones_en_hoja_trabajo(self):
+        import json
+        from unittest.mock import patch
+        from diagnostico_ia.models import ConfiguracionAPIIA
+        from .models import HojaTrabajoTaller
+
+        ConfiguracionAPIIA.objects.create(
+            nombre='Ayudante Acciones Test',
+            modulo=ConfiguracionAPIIA.Modulo.ASISTENTE_MECANICO,
+            proveedor=ConfiguracionAPIIA.Proveedor.GEMINI,
+            modelo='gemini-2.5-flash',
+            api_key='fake-key',
+            prioridad=1,
+        )
+        HojaTrabajoTaller.objects.create(
+            orden=self.orden,
+            checklist={'bateria': {'estado': 'OK', 'nota': '12.5V'}},
+        )
+
+        self.client.force_login(self.mecanico)
+        with patch(
+            'diagnostico_ia.api_pool._post_json',
+            return_value={
+                'candidates': [{
+                    'content': {
+                        'parts': [{
+                            'text': (
+                                'Anotado, frenos críticos.\n'
+                                'MEMORIA_CLAVE: Frenos en 2mm.\n'
+                                'ACCION_CHECKLIST: [{"clave":"frenos","estado":"CRITICO","nota":"Pastillas en 2mm"}]'
+                            )
+                        }]
+                    }
+                }],
+                'usageMetadata': {'promptTokenCount': 15, 'candidatesTokenCount': 18, 'totalTokenCount': 33},
+            },
+        ):
+            ai_resp = self.client.post(
+                reverse('asistente_mecanico_ia', args=[self.orden.pk]),
+                data=json.dumps({'pregunta': 'Ya medí frenos, pastillas en 2mm'}),
+                content_type='application/json',
+            )
+        self.assertEqual(ai_resp.status_code, 200)
+        data = ai_resp.json()
+        self.assertNotIn('ACCION_CHECKLIST', data['respuesta'])
+        self.assertEqual(len(data['acciones_sugeridas']), 1)
+        self.assertEqual(data['acciones_sugeridas'][0]['clave'], 'frenos')
+        self.assertEqual(data['acciones_sugeridas'][0]['estado'], 'CRITICO')
+
+        # Cliente no puede aplicar acciones
+        self.client.force_login(self.cliente)
+        self.assertEqual(
+            self.client.post(
+                reverse('aplicar_acciones_hoja_trabajo', args=[self.orden.pk]),
+                data=json.dumps({'acciones': data['acciones_sugeridas']}),
+                content_type='application/json',
+            ).status_code,
+            403,
+        )
+
+        # Mecánico aplica en 1 clic y conserva batería intacta
+        self.client.force_login(self.mecanico)
+        apply_resp = self.client.post(
+            reverse('aplicar_acciones_hoja_trabajo', args=[self.orden.pk]),
+            data=json.dumps({'acciones': data['acciones_sugeridas']}),
+            content_type='application/json',
+        )
+        self.assertEqual(apply_resp.status_code, 200)
+        hoja = HojaTrabajoTaller.objects.get(orden=self.orden)
+        self.assertEqual(hoja.checklist['frenos']['estado'], 'CRITICO')
+        self.assertEqual(hoja.checklist['frenos']['nota'], 'Pastillas en 2mm')
+        self.assertEqual(hoja.checklist['bateria']['estado'], 'OK')

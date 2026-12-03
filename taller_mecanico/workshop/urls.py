@@ -46,6 +46,11 @@ urlpatterns = [
         name='guardar_hoja_trabajo',
     ),
     path(
+        'orden/<int:orden_id>/hoja-trabajo/aplicar-ia/',
+        views.aplicar_acciones_hoja_trabajo,
+        name='aplicar_acciones_hoja_trabajo',
+    ),
+    path(
         'orden/<int:orden_id>/asistente-ia/',
         views.asistente_mecanico_ia,
         name='asistente_mecanico_ia',
