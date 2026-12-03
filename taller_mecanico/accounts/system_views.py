@@ -69,6 +69,8 @@ def configurar_sistema(request):
 
         if action == 'save_smtp':
             remitente.email_remitente = request.POST.get('email_remitente', '').strip()
+            remitente.email_archivo_taller = request.POST.get('email_archivo_taller', '').strip()
+            remitente.archivar_auto_al_entregar = request.POST.get('archivar_auto_al_entregar') == 'on'
             remitente.smtp_host = request.POST.get('smtp_host', 'smtp.gmail.com').strip() or 'smtp.gmail.com'
             try:
                 remitente.smtp_port = int(request.POST.get('smtp_port', '587'))

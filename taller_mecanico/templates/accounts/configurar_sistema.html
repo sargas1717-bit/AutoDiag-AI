@@ -21,6 +21,14 @@
                 <input type="email" name="email_remitente" value="{{ remitente.email_remitente }}" placeholder="taller@gmail.com">
             </label>
             <label class="field">
+                <span>Correo de archivo técnico (Hoja de vida por placa)</span>
+                <input type="email" name="email_archivo_taller" value="{{ remitente.email_archivo_taller }}" placeholder="Si se deja vacío usa el correo remitente">
+            </label>
+            <label style="display:flex; align-items:center; gap:8px; margin: 4px 0 8px;">
+                <input type="checkbox" name="archivar_auto_al_entregar" {% if remitente.archivar_auto_al_entregar %}checked{% endif %} style="width:auto;">
+                Enviar expediente técnico PDF automáticamente al pasar una orden a Entregado
+            </label>
+            <label class="field">
                 <span>Servidor SMTP</span>
                 <input type="text" name="smtp_host" value="{{ remitente.smtp_host|default:'smtp.gmail.com' }}">
             </label>

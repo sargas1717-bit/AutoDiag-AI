@@ -55,6 +55,22 @@ urlpatterns = [
         views.exportar_chat_asistente_pdf,
         name='exportar_chat_asistente_pdf',
     ),
+    path(
+        'orden/<int:orden_id>/resumen-cierre/',
+        views.generar_resumen_cierre,
+        name='generar_resumen_cierre',
+    ),
+    path(
+        'orden/<int:orden_id>/archivar-expediente/',
+        views.archivar_expediente_orden,
+        name='archivar_expediente_orden',
+    ),
+    path(
+        'vehiculos/historial/',
+        views.hoja_vida_vehiculos,
+        name='hoja_vida_vehiculos',
+    ),
     path('pdf/<int:orden_id>/', views.generar_pdf, name='generar_pdf'),
     path('pdf/<int:orden_id>/descargar/', views.descargar_pdf, name='descargar_pdf'),
+    path('pdf/<int:orden_id>/expediente/', views.descargar_expediente_tecnico_pdf, name='descargar_expediente_tecnico_pdf'),
 ]

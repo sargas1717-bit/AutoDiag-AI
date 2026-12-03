@@ -42,6 +42,12 @@ class ConfiguracionRemitente(models.Model):
     email_remitente = models.EmailField(
         'Correo remitente de los reportes', blank=True
     )
+    email_archivo_taller = models.EmailField(
+        'Correo de archivo técnico (Hoja de vida)', blank=True
+    )
+    archivar_auto_al_entregar = models.BooleanField(
+        'Enviar expediente técnico al correo al entregar', default=True
+    )
     smtp_host = models.CharField('Servidor SMTP', max_length=150, blank=True, default='smtp.gmail.com')
     smtp_port = models.PositiveIntegerField('Puerto SMTP', default=587)
     smtp_user = models.CharField('Usuario / Correo SMTP', max_length=150, blank=True)

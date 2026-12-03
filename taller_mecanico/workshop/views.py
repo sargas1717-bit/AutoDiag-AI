@@ -55,10 +55,13 @@ from .models import (
     Vehiculo,
 )
 from .pdf import (
+    archivar_expediente_local,
     construir_pdf,
     construir_pdf_chat_asistente,
+    construir_pdf_expediente_tecnico,
     nombre_archivo_pdf,
     nombre_archivo_pdf_chat,
+    nombre_archivo_pdf_expediente,
 )
 
 logger = logging.getLogger(__name__)
@@ -722,6 +725,266 @@ def exportar_chat_asistente_pdf(request, orden_id):
     return response
 
 
+def _generar_resumen_cierre_ia(orden, user=None, forzar=False):
+    """Genera y persiste el informe técnico de cierre IA para la hoja de vida de la orden."""
+    hoja, _ = HojaTrabajoTaller.objects.get_or_create(orden=orden)
+    if hoja.resumen_cierre_ia and not forzar:
+        return hoja.resumen_cierre_ia, None
+
+    checklist_txt = '\n'.join(
+        f'- {f["etiqueta"]}: {f["estado"]}' + (f' ({f["nota"]})' if f['nota'] else '')
+        for f in hoja.filas_checklist()
+    )
+    sintomas_txt = ' | '.join(
+        e.narrativa_cliente for e in orden.evidencias.all() if e.narrativa_cliente
+    ) or 'Sin narrativa registrada'
+    analisis = orden.analisis_ia.order_by('-creado_en', '-pk').first()
+    diag_txt = (
+        f'Riesgo: {analisis.get_nivel_riesgo_display()}; Causas: '
+        + ', '.join(f'{c.get("causa")} ({c.get("probabilidad")}%)' for c in (analisis.causas_probables or []))
+        if analisis
+        else 'Sin análisis IA previo'
+    )
+    partidas_txt = '\n'.join(
+        f'- {p.descripcion} ({p.get_tipo_display()}, cant. {p.cantidad})'
+        for p in orden.items_presupuesto.all()
+    ) or 'Sin partidas de presupuesto'
+    repuestos_txt = '\n'.join(
+        f'- {it.description_snapshot} [SKU {it.sku_snapshot}] x{it.quantity}'
+        for so in orden.store_orders.prefetch_related('items').all()
+        for it in so.items.all()
+    ) or 'Sin repuestos de inventario'
+
+    system_prompt = (
+        'Eres el jefe de taller redactando el Informe Técnico de Cierre para la hoja de vida interna del vehículo. '
+        'Usa español claro, texto plano limpio (sin asteriscos ** ni LaTeX) y estructura en 3 bloques cortos: '
+        '1) Diagnóstico confirmado, 2) Trabajos realizados y repuestos, 3) Alertas o recomendaciones para la próxima visita.'
+    )
+    prompt = (
+        f'Orden: {orden.codigo_orden} · Vehículo: {orden.vehiculo} ({orden.vehiculo.placa}, {orden.kilometraje_ingreso} km)\n'
+        f'Síntomas de ingreso: {sintomas_txt}\n'
+        f'Pre-diagnóstico IA: {diag_txt}\n'
+        f'Checklist de taller:\n{checklist_txt}\n'
+        f'Notas técnicas internas: {hoja.notas_internas or "Ninguna"}\n'
+        f'Memoria clave asistente: {hoja.memoria_clave or "Ninguna"}\n'
+        f'Trabajos / presupuesto:\n{partidas_txt}\n'
+        f'Repuestos de tienda:\n{repuestos_txt}'
+    )
+
+    from diagnostico_ia.api_pool import PoolIAError, consultar_con_pool
+    from diagnostico_ia.services import (
+        DiagnosticoIAError,
+        _consultar_gemini,
+        _consultar_ollama,
+        _proveedor_configurado,
+    )
+    from django.conf import settings as django_settings
+    from store.analytics import _clean_ai_text
+
+    texto_final = None
+    try:
+        texto, api_cfg = consultar_con_pool(
+            modulo='asistente_mecanico',
+            prompt=prompt,
+            system_instruction=system_prompt,
+            generation_config={'temperature': 0.25, 'maxOutputTokens': 700},
+            timeout=35,
+        )
+        if texto and api_cfg:
+            texto_final = _clean_ai_text(texto)
+    except PoolIAError as exc:
+        return None, str(exc)
+
+    if not texto_final:
+        try:
+            prov = _proveedor_configurado()
+            if prov == 'gemini':
+                texto_final = _clean_ai_text(_consultar_gemini(f'{system_prompt}\n\n{prompt}'))
+            elif prov == 'ollama':
+                texto_final = _clean_ai_text(
+                    _consultar_ollama(
+                        f'{system_prompt}\n\n{prompt}',
+                        django_settings.OLLAMA_MODEL,
+                        django_settings.OLLAMA_BASE_URL,
+                        django_settings.OLLAMA_API_KEY,
+                    )
+                )
+        except DiagnosticoIAError as exc:
+            return None, str(exc)
+
+    if not texto_final:
+        return None, 'No hay API de IA configurada para generar el informe de cierre.'
+
+    hoja.resumen_cierre_ia = texto_final
+    if user is not None:
+        hoja.actualizado_por = user
+    hoja.save(update_fields=['resumen_cierre_ia', 'actualizado_por', 'actualizado_en'])
+    return texto_final, None
+
+
+@login_required
+@require_POST
+def generar_resumen_cierre(request, orden_id):
+    orden = get_object_or_404(
+        OrdenFalla.objects.select_related('vehiculo', 'taller').prefetch_related(
+            'evidencias', 'analisis_ia', 'items_presupuesto'
+        ),
+        pk=orden_id,
+    )
+    if not puede_gestionar_diagnostico_ia(request.user, orden):
+        raise PermissionDenied
+
+    resumen, err = _generar_resumen_cierre_ia(orden, user=request.user, forzar=True)
+    if resumen:
+        messages.success(request, 'Informe técnico de cierre IA indexado en la hoja de vida.')
+    else:
+        messages.warning(request, err or 'No se pudo generar el informe técnico de cierre.')
+    return redirect(f'{reverse("orden_detalle", args=[orden.pk])}#hoja-trabajo')
+
+
+def _archivar_y_enviar_expediente(orden, enviar_email=True):
+    """Guarda el expediente PDF en carpeta por placa y opcionalmente lo envía al correo de archivo."""
+    from django.core.mail import EmailMultiAlternatives
+    from distribucion.models import ConfiguracionRemitente
+    from distribucion.services import (
+        get_configured_email_connection,
+        get_configured_from_email,
+    )
+
+    pdf_bytes = construir_pdf_expediente_tecnico(orden)
+    ruta = archivar_expediente_local(orden, pdf_bytes=pdf_bytes)
+
+    remitente = ConfiguracionRemitente.obtener()
+    destino = (
+        remitente.email_archivo_taller
+        or remitente.email_remitente
+        or remitente.smtp_user
+        or ''
+    ).strip()
+    if not enviar_email or not destino:
+        return {
+            'ruta': str(ruta),
+            'enviado': False,
+            'destino': destino,
+            'error': None if not enviar_email else 'Sin correo de archivo configurado.',
+        }
+
+    placa = (orden.vehiculo.placa or 'SIN-PLACA').strip().upper()
+    hoja = HojaTrabajoTaller.objects.filter(orden=orden).first()
+    asunto = f'[HOJA-VIDA] {placa} · {orden.codigo_orden} · {orden.vehiculo}'
+    resumen = (hoja.resumen_cierre_ia if hoja and hoja.resumen_cierre_ia else '') or 'Sin resumen de cierre IA.'
+    cuerpo = (
+        f'Expediente técnico de taller\n'
+        f'Orden: {orden.codigo_orden} ({orden.get_estado_display()})\n'
+        f'Vehículo: {orden.vehiculo} · Placa: {placa} · {orden.kilometraje_ingreso} km\n'
+        f'Cliente: {orden.cliente_efectivo}\n'
+        f'Mecánico: {orden.mecanico_asignado.get_username() if orden.mecanico_asignado else "Sin asignar"}\n\n'
+        f'Resumen de cierre:\n{resumen}\n'
+    )
+    try:
+        conn = get_configured_email_connection()
+        msg = EmailMultiAlternatives(
+            asunto,
+            cuerpo,
+            get_configured_from_email(),
+            [destino],
+            connection=conn,
+        )
+        msg.attach(nombre_archivo_pdf_expediente(orden), pdf_bytes, 'application/pdf')
+        msg.send(fail_silently=False)
+    except Exception as exc:
+        return {'ruta': str(ruta), 'enviado': False, 'destino': destino, 'error': str(exc)}
+
+    return {'ruta': str(ruta), 'enviado': True, 'destino': destino, 'error': None}
+
+
+@login_required
+@require_POST
+def archivar_expediente_orden(request, orden_id):
+    orden = get_object_or_404(
+        OrdenFalla.objects.select_related('vehiculo', 'taller', 'mecanico_asignado').prefetch_related(
+            'items_presupuesto', 'evidencias', 'analisis_ia'
+        ),
+        pk=orden_id,
+    )
+    if not puede_gestionar_diagnostico_ia(request.user, orden):
+        raise PermissionDenied
+
+    res = _archivar_y_enviar_expediente(orden, enviar_email=True)
+    if res['enviado']:
+        messages.success(
+            request,
+            f'Expediente guardado en carpeta de placa y enviado a {res["destino"]}.',
+        )
+    elif res['error']:
+        messages.warning(
+            request,
+            f'Expediente guardado localmente ({res["ruta"]}), pero no se envió el correo: {res["error"]}',
+        )
+    else:
+        messages.success(request, f'Expediente guardado localmente en {res["ruta"]}.')
+    return redirect('orden_detalle', orden_id=orden.pk)
+
+
+@login_required
+def hoja_vida_vehiculos(request):
+    """Buscador y línea de tiempo histórica de órdenes por placa (solo personal del taller)."""
+    if not (es_admin_operativo(request.user) or es_tecnico(request.user)):
+        raise PermissionDenied
+
+    q = (request.GET.get('q') or '').strip()
+    vehiculo_id = request.GET.get('vehiculo')
+
+    vehiculos_qs = Vehiculo.objects.select_related('cliente').order_by('placa')
+    if q:
+        vehiculos_qs = vehiculos_qs.filter(
+            Q(placa__icontains=q)
+            | Q(marca__icontains=q)
+            | Q(modelo__icontains=q)
+            | Q(cliente__username__icontains=q)
+            | Q(cliente__first_name__icontains=q)
+            | Q(cliente__last_name__icontains=q)
+        )
+    vehiculos = list(vehiculos_qs[:30])
+
+    vehiculo_seleccionado = None
+    if vehiculo_id:
+        vehiculo_seleccionado = Vehiculo.objects.select_related('cliente').filter(pk=vehiculo_id).first()
+    elif q:
+        exacto = next((v for v in vehiculos if v.placa.upper() == q.upper()), None)
+        vehiculo_seleccionado = exacto or (vehiculos[0] if len(vehiculos) == 1 else None)
+
+    historial_ordenes = []
+    if vehiculo_seleccionado:
+        ordenes_v = (
+            OrdenFalla.objects.filter(vehiculo=vehiculo_seleccionado)
+            .select_related('taller', 'mecanico_asignado', 'cliente', 'hoja_trabajo')
+            .prefetch_related('items_presupuesto', 'store_orders__items', 'etiquetas')
+            .order_by('-creado_en', '-pk')
+        )
+        for o in ordenes_v:
+            hoja = getattr(o, 'hoja_trabajo', None)
+            repuestos = [
+                it
+                for so in o.store_orders.all()
+                for it in so.items.all()
+            ]
+            historial_ordenes.append({
+                'orden': o,
+                'hoja': hoja,
+                'filas_checklist': hoja.filas_checklist() if hoja else [],
+                'repuestos': repuestos,
+            })
+
+    return render(request, 'workshop/hoja_vida_vehiculos.html', {
+        'title': 'Hoja de vida por placa',
+        'q': q,
+        'vehiculos': vehiculos,
+        'vehiculo_seleccionado': vehiculo_seleccionado,
+        'historial_ordenes': historial_ordenes,
+    })
+
+
 def _snapshot_orden(orden):
     return {
         'Cliente': str(orden.cliente_efectivo),
@@ -850,6 +1113,15 @@ def cambiar_estado(request, orden_id):
                 request.user,
                 'Cambio de estado',
                 [{'campo': 'Estado', 'antes': estado_anterior, 'despues': orden.get_estado_display()}],
+            )
+        if nuevo_estado == 'ENTREGADO':
+            _generar_resumen_cierre_ia(orden, user=request.user, forzar=False)
+            from distribucion.models import ConfiguracionRemitente
+
+            remitente_cfg = ConfiguracionRemitente.obtener()
+            _archivar_y_enviar_expediente(
+                orden,
+                enviar_email=remitente_cfg.archivar_auto_al_entregar,
             )
         messages.success(request, f'Estado actualizado a {orden.get_estado_display()}.')
     return redirect('orden_detalle', orden_id=orden.pk)
@@ -1074,6 +1346,26 @@ def descargar_pdf(request, orden_id):
     response = HttpResponse(pdf, content_type='application/pdf')
     response['Content-Disposition'] = (
         f'attachment; filename="{nombre_archivo_pdf(orden)}"'
+    )
+    return response
+
+
+@login_required
+def descargar_expediente_tecnico_pdf(request, orden_id):
+    """Descarga el PDF técnico completo (hoja de vida de la orden) para el taller."""
+    orden = get_object_or_404(
+        OrdenFalla.objects.select_related('vehiculo', 'taller', 'mecanico_asignado').prefetch_related(
+            'items_presupuesto', 'evidencias', 'analisis_ia'
+        ),
+        pk=orden_id,
+    )
+    if not puede_gestionar_diagnostico_ia(request.user, orden):
+        raise PermissionDenied
+
+    pdf = construir_pdf_expediente_tecnico(orden)
+    response = HttpResponse(pdf, content_type='application/pdf')
+    response['Content-Disposition'] = (
+        f'attachment; filename="{nombre_archivo_pdf_expediente(orden)}"'
     )
     return response
 

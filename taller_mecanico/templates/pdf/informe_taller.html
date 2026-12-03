@@ -253,80 +253,121 @@
         </tr>
     </table>
 
-    <h2>Pre-diagnóstico IA</h2>
-    {% if analisis %}
-        <p style="margin: 6pt 0;">
-            <strong>Nivel de riesgo:</strong>&nbsp;
-            <span class="badge risk-{{ analisis.nivel_riesgo }}">{{ analisis.get_nivel_riesgo_display }}</span>
-        </p>
+    {% if incluir_diagnostico %}
+        <h2>Pre-diagnóstico IA</h2>
+        {% if analisis %}
+            <p style="margin: 6pt 0;">
+                <strong>Nivel de riesgo:</strong>&nbsp;
+                <span class="badge risk-{{ analisis.nivel_riesgo }}">{{ analisis.get_nivel_riesgo_display }}</span>
+            </p>
 
-        <h3>Síntomas normalizados</h3>
-        <table class="table">
-            <thead>
-                <tr>
-                    <th width="16%">Código</th>
-                    <th width="26%">Componente</th>
-                    <th width="58%">Síntoma</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for sintoma in analisis.sintomas_normalizados %}
+            <h3>Síntomas normalizados</h3>
+            <table class="table">
+                <thead>
                     <tr>
-                        <td class="mono">{{ sintoma.codigo }}</td>
-                        <td>{{ sintoma.componente }}</td>
-                        <td>{{ sintoma.sintoma }}</td>
+                        <th width="16%">Código</th>
+                        <th width="26%">Componente</th>
+                        <th width="58%">Síntoma</th>
                     </tr>
-                {% empty %}
-                    <tr><td colspan="3" class="muted">Sin síntomas normalizados.</td></tr>
-                {% endfor %}
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    {% for sintoma in analisis.sintomas_normalizados %}
+                        <tr>
+                            <td class="mono">{{ sintoma.codigo }}</td>
+                            <td>{{ sintoma.componente }}</td>
+                            <td>{{ sintoma.sintoma }}</td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="3" class="muted">Sin síntomas normalizados.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
 
-        <h3>Causas probables</h3>
-        <table class="table">
-            <thead>
-                <tr>
-                    <th width="8%">#</th>
-                    <th width="74%">Causa</th>
-                    <th width="18%" class="num">Probabilidad</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for causa in analisis.causas_probables %}
+            <h3>Causas probables</h3>
+            <table class="table">
+                <thead>
                     <tr>
-                        <td class="mono">{{ causa.ranking }}</td>
-                        <td>{{ causa.causa }}</td>
-                        <td class="num"><strong>{{ causa.probabilidad }}%</strong></td>
+                        <th width="8%">#</th>
+                        <th width="74%">Causa</th>
+                        <th width="18%" class="num">Probabilidad</th>
                     </tr>
-                {% empty %}
-                    <tr><td colspan="3" class="muted">Sin causas calculadas.</td></tr>
-                {% endfor %}
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    {% for causa in analisis.causas_probables %}
+                        <tr>
+                            <td class="mono">{{ causa.ranking }}</td>
+                            <td>{{ causa.causa }}</td>
+                            <td class="num"><strong>{{ causa.probabilidad }}%</strong></td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="3" class="muted">Sin causas calculadas.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
 
-        <h3>Pruebas de taller sugeridas</h3>
-        <table class="table">
-            <thead>
-                <tr>
-                    <th width="26%">Prueba</th>
-                    <th width="46%">Procedimiento</th>
-                    <th width="28%">Valor esperado</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for prueba in analisis.pruebas_taller_sugeridas %}
+            <h3>Pruebas de taller sugeridas</h3>
+            <table class="table">
+                <thead>
                     <tr>
-                        <td><strong>{{ prueba.prueba }}</strong></td>
-                        <td>{{ prueba.procedimiento }}</td>
-                        <td>{{ prueba.valor_esperado }}</td>
+                        <th width="26%">Prueba</th>
+                        <th width="46%">Procedimiento</th>
+                        <th width="28%">Valor esperado</th>
                     </tr>
-                {% empty %}
-                    <tr><td colspan="3" class="muted">Sin pruebas sugeridas.</td></tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    {% else %}
-        <p class="muted">No hay análisis IA registrado para esta orden.</p>
+                </thead>
+                <tbody>
+                    {% for prueba in analisis.pruebas_taller_sugeridas %}
+                        <tr>
+                            <td><strong>{{ prueba.prueba }}</strong></td>
+                            <td>{{ prueba.procedimiento }}</td>
+                            <td>{{ prueba.valor_esperado }}</td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="3" class="muted">Sin pruebas sugeridas.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% else %}
+            <p class="muted">No hay análisis IA registrado para esta orden.</p>
+        {% endif %}
+    {% endif %}
+
+    {% if incluir_hoja_vida %}
+        <h2>Hoja de Trabajo e Inspección Interna (Uso del Taller)</h2>
+        {% if hoja_trabajo and hoja_trabajo.resumen_cierre_ia %}
+            <h3>Informe técnico de cierre (IA)</h3>
+            <p style="background-color: #fffbeb; border-left: 3pt solid #f59e0b; padding: 8pt 10pt;">{{ hoja_trabajo.resumen_cierre_ia|linebreaksbr }}</p>
+        {% endif %}
+        {% if hoja_trabajo_filas %}
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th width="28%">Punto de inspección</th>
+                        <th width="20%">Estado</th>
+                        <th width="52%">Observación técnica</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for f in hoja_trabajo_filas %}
+                        <tr>
+                            <td><strong>{{ f.etiqueta }}</strong></td>
+                            <td>{{ f.estado }}</td>
+                            <td>{{ f.nota|default:"—" }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% endif %}
+        {% if hoja_trabajo and hoja_trabajo.notas_internas %}
+            <h3>Notas técnicas internas</h3>
+            <p>{{ hoja_trabajo.notas_internas|linebreaksbr }}</p>
+        {% endif %}
+        {% if hoja_trabajo and hoja_trabajo.memoria_clave %}
+            <h3>Memoria clave del asistente IA</h3>
+            <p>{{ hoja_trabajo.memoria_clave|linebreaksbr }}</p>
+        {% endif %}
+        {% if not hoja_trabajo %}
+            <p class="muted">Sin hoja de trabajo registrada para esta orden.</p>
+        {% endif %}
     {% endif %}
 
     <h2>Evidencias registradas</h2>

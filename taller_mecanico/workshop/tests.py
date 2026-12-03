@@ -373,3 +373,136 @@ class HistorialCambioOrdenTests(TestCase):
         self.assertEqual(clear_resp.status_code, 200)
         hoja.refresh_from_db()
         self.assertEqual(hoja.chat_historial, [])
+
+    def test_pdf_cliente_vs_expediente_tecnico(self):
+        from django.template.loader import render_to_string
+        from .models import HojaTrabajoTaller
+
+        HojaTrabajoTaller.objects.create(
+            orden=self.orden,
+            checklist={'frenos': {'estado': 'CRITICO', 'nota': 'Pastillas al 10%'}},
+            notas_internas='Nota interna secreta del taller',
+            memoria_clave='Pastillas delanteras críticas',
+        )
+
+        # HTML del cliente (por defecto incluir_diagnostico=False, incluir_hoja_vida=False)
+        html_cliente = render_to_string('pdf/informe_taller.html', {
+            'orden': self.orden,
+            'incluir_diagnostico': False,
+            'incluir_hoja_vida': False,
+            'analisis': None,
+            'hoja_trabajo': None,
+            'hoja_trabajo_filas': [],
+            'evidencias': self.orden.evidencias.all(),
+            'items_presupuesto': self.orden.items_presupuesto.all(),
+            'items_tienda': [],
+            'total_presupuesto': self.orden.total_presupuesto,
+            'importe_cobrable': self.orden.importe_cobrable,
+        })
+        self.assertNotIn('Pre-diagnóstico IA', html_cliente)
+        self.assertNotIn('Hoja de Trabajo e Inspección Interna', html_cliente)
+        self.assertNotIn('Nota interna secreta del taller', html_cliente)
+
+        # Descarga del expediente técnico completo: permitido para mecánico, denegado para cliente
+        self.client.force_login(self.cliente)
+        resp_cli = self.client.get(reverse('descargar_expediente_tecnico_pdf', args=[self.orden.pk]))
+        self.assertEqual(resp_cli.status_code, 403)
+
+        self.client.force_login(self.mecanico)
+        resp_mec = self.client.get(reverse('descargar_expediente_tecnico_pdf', args=[self.orden.pk]))
+        self.assertEqual(resp_mec.status_code, 200)
+        self.assertEqual(resp_mec['Content-Type'], 'application/pdf')
+        self.assertTrue(resp_mec.content.startswith(b'%PDF'))
+
+    def test_hoja_vida_por_placa_y_resumen_cierre_ia(self):
+        from unittest.mock import patch
+        from diagnostico_ia.models import ConfiguracionAPIIA
+        from .models import HojaTrabajoTaller
+
+        HojaTrabajoTaller.objects.create(
+            orden=self.orden,
+            checklist={'frenos': {'estado': 'ATENCION', 'nota': 'Rectificar discos'}},
+            notas_internas='Se verificó espesor 21mm',
+        )
+
+        # Cliente no puede acceder a Hoja de Vida ni generar resumen de cierre
+        self.client.force_login(self.cliente)
+        self.assertEqual(self.client.get(reverse('hoja_vida_vehiculos')).status_code, 403)
+        self.assertEqual(
+            self.client.post(reverse('generar_resumen_cierre', args=[self.orden.pk])).status_code,
+            403,
+        )
+
+        ConfiguracionAPIIA.objects.create(
+            nombre='Resumen Cierre Test',
+            modulo=ConfiguracionAPIIA.Modulo.ASISTENTE_MECANICO,
+            proveedor=ConfiguracionAPIIA.Proveedor.GEMINI,
+            modelo='gemini-2.5-flash',
+            api_key='fake-key',
+            prioridad=1,
+        )
+        self.client.force_login(self.mecanico)
+        with patch(
+            'diagnostico_ia.api_pool._post_json',
+            return_value={
+                'candidates': [{'content': {'parts': [{'text': '1) Diagnóstico confirmado: desgaste de discos.\n2) Trabajos: rectificado.\n3) Recomendación: revisar en 5000 km.'}]}}],
+                'usageMetadata': {'promptTokenCount': 12, 'candidatesTokenCount': 18, 'totalTokenCount': 30},
+            },
+        ):
+            res = self.client.post(reverse('generar_resumen_cierre', args=[self.orden.pk]))
+        self.assertEqual(res.status_code, 302)
+        hoja = HojaTrabajoTaller.objects.get(orden=self.orden)
+        self.assertIn('desgaste de discos', hoja.resumen_cierre_ia)
+
+        # Buscar por placa en Hoja de Vida
+        hv = self.client.get(
+            reverse('hoja_vida_vehiculos'),
+            {'q': self.orden.vehiculo.placa},
+        )
+        self.assertEqual(hv.status_code, 200)
+        self.assertContains(hv, self.orden.codigo_orden)
+        self.assertContains(hv, 'Se verificó espesor 21mm')
+        self.assertContains(hv, 'desgaste de discos')
+
+    def test_archivar_expediente_en_carpeta_y_correo(self):
+        from pathlib import Path
+        from django.core import mail
+        from django.test import override_settings
+        from distribucion.models import ConfiguracionRemitente
+
+        cfg = ConfiguracionRemitente.obtener()
+        cfg.email_archivo_taller = 'archivo.taller@example.com'
+        cfg.save()
+
+        # Cliente no puede archivar
+        self.client.force_login(self.cliente)
+        self.assertEqual(
+            self.client.post(reverse('archivar_expediente_orden', args=[self.orden.pk])).status_code,
+            403,
+        )
+
+        # Mecánico archiva: guarda en carpeta por placa y envía correo con PDF adjunto
+        self.client.force_login(self.mecanico)
+        with override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend'):
+            resp = self.client.post(reverse('archivar_expediente_orden', args=[self.orden.pk]))
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(len(mail.outbox), 1)
+        email = mail.outbox[0]
+        self.assertEqual(email.to, ['archivo.taller@example.com'])
+        self.assertIn(f'[HOJA-VIDA] {self.orden.vehiculo.placa.upper()}', email.subject)
+        self.assertEqual(len(email.attachments), 1)
+
+        from django.conf import settings
+        ruta_esperada = (
+            Path(settings.BASE_DIR)
+            / 'reportes'
+            / 'expedientes'
+            / self.orden.vehiculo.placa.upper()
+            / f'expediente-{self.orden.vehiculo.placa.upper()}-{self.orden.codigo_orden}.pdf'
+        )
+        self.assertTrue(ruta_esperada.exists())
+        ruta_esperada.unlink(missing_ok=True)
+        try:
+            ruta_esperada.parent.rmdir()
+        except OSError:
+            pass

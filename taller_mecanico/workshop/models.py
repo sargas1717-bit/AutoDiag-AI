@@ -413,6 +413,7 @@ class HojaTrabajoTaller(models.Model):
     notas_internas = models.TextField('Notas técnicas internas', blank=True)
     chat_historial = models.JSONField('Historial del asistente IA', default=list, blank=True)
     memoria_clave = models.TextField('Memoria clave del asistente IA', blank=True)
+    resumen_cierre_ia = models.TextField('Informe técnico de cierre IA', blank=True)
     actualizado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,

@@ -966,6 +966,7 @@
                         <div class="nav-menu">
                             <a href="{% url 'orden_lista' %}">Ver órdenes</a>
                             <a href="{% url 'orden_nueva' %}">Nueva orden</a>
+                            <a href="{% url 'hoja_vida_vehiculos' %}">Hoja de vida por placa</a>
                         </div>
                     </details>
                 {% else %}
@@ -973,7 +974,9 @@
                         <a href="{% url 'perfil_cliente' %}">Mi perfil</a>
                     {% endif %}
                     <a href="{% url 'orden_lista' %}">Órdenes</a>
-                    {% if rol_actual != 'MECANICO' %}
+                    {% if rol_actual == 'MECANICO' %}
+                        <a href="{% url 'hoja_vida_vehiculos' %}">Hoja de vida</a>
+                    {% else %}
                         <a href="{% url 'orden_nueva' %}">Nueva orden</a>
                     {% endif %}
                 {% endif %}

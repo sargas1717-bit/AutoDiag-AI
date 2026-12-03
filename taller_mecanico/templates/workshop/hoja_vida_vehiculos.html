@@ -1,0 +1,129 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<section class="panel">
+    <span class="eyebrow">Expediente técnico interno · Solo taller</span>
+    <h1>Hoja de vida por placa</h1>
+    <p class="subtitle">Consulta el historial completo de órdenes, diagnósticos, checklists, notas internas y repuestos instalados de cualquier vehículo.</p>
+
+    <form method="get" style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px;">
+        <input
+            type="text"
+            name="q"
+            value="{{ q }}"
+            placeholder="Buscar por placa, marca, modelo o cliente..."
+            style="flex: 1 1 280px; border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; font: inherit; background: rgba(15, 23, 42, 0.75); color: #f8fafc;"
+        >
+        <button class="btn primary" type="submit">Buscar vehículo</button>
+        {% if q %}
+            <a class="btn secondary" href="{% url 'hoja_vida_vehiculos' %}">Limpiar</a>
+        {% endif %}
+    </form>
+
+    {% if vehiculos %}
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px;">
+            {% for v in vehiculos %}
+                <a
+                    href="{% url 'hoja_vida_vehiculos' %}?q={{ q|urlencode }}&vehiculo={{ v.pk }}"
+                    class="btn {% if vehiculo_seleccionado and vehiculo_seleccionado.pk == v.pk %}primary{% else %}secondary{% endif %}"
+                    style="font-size: 0.86rem;"
+                >
+                    {{ v.placa }} · {{ v.marca }} {{ v.modelo }} ({{ v.anio }})
+                </a>
+            {% endfor %}
+        </div>
+    {% else %}
+        <p class="help" style="margin-top: 14px;">No se encontraron vehículos con ese criterio.</p>
+    {% endif %}
+</section>
+
+{% if vehiculo_seleccionado %}
+    <section class="panel" style="margin-top: 18px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+            <div>
+                <span class="eyebrow">Vehículo seleccionado</span>
+                <h2 style="margin: 4px 0 0 0;">{{ vehiculo_seleccionado.placa }} · {{ vehiculo_seleccionado.marca }} {{ vehiculo_seleccionado.modelo }} ({{ vehiculo_seleccionado.anio }})</h2>
+                <p class="help" style="margin-top: 4px;">
+                    Motor: {{ vehiculo_seleccionado.motor|default:"N/D" }} ·
+                    Color: {{ vehiculo_seleccionado.color|default:"N/D" }} ·
+                    Propietario: {{ vehiculo_seleccionado.cliente.get_full_name|default:vehiculo_seleccionado.cliente.get_username }}
+                </p>
+            </div>
+            <span class="badge">{{ historial_ordenes|length }} visita(s) registrada(s)</span>
+        </div>
+
+        {% if historial_ordenes %}
+            <div style="display: grid; gap: 16px; margin-top: 18px;">
+                {% for item in historial_ordenes %}
+                    <article style="padding: 16px; border: 1px solid var(--border); border-radius: 16px; background: rgba(17, 24, 39, 0.55);">
+                        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+                            <div>
+                                <strong style="font-size: 1.05rem;">{{ item.orden.codigo_orden }}</strong>
+                                <span class="help">· {{ item.orden.creado_en|date:"d/m/Y H:i" }} · {{ item.orden.kilometraje_ingreso }} km</span>
+                                <span class="badge" style="margin-left: 6px;">{{ item.orden.get_estado_display }}</span>
+                            </div>
+                            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                                <a class="btn secondary" href="{% url 'orden_detalle' item.orden.pk %}">Ver orden</a>
+                                <a class="btn secondary" href="{% url 'descargar_expediente_tecnico_pdf' item.orden.pk %}">Expediente PDF</a>
+                                <a class="btn secondary" href="{% url 'exportar_chat_asistente_pdf' item.orden.pk %}">Bitácora IA PDF</a>
+                            </div>
+                        </div>
+
+                        <p class="help" style="margin-top: 6px;">
+                            Mecánico: {% if item.orden.mecanico_asignado %}{{ item.orden.mecanico_asignado.get_username }}{% else %}Sin asignar{% endif %}
+                            {% if item.orden.etiquetas.all %}
+                                · Etiquetas: {% for et in item.orden.etiquetas.all %}{{ et.nombre }}{% if not forloop.last %}, {% endif %}{% endfor %}
+                            {% endif %}
+                        </p>
+
+                        {% if item.hoja and item.hoja.resumen_cierre_ia %}
+                            <div style="margin-top: 12px; padding: 12px; border-left: 3px solid #f59e0b; border-radius: 10px; background: rgba(245, 158, 11, 0.08); white-space: pre-line;">
+                                <strong style="display: block; margin-bottom: 4px; color: #fde68a;">Informe técnico de cierre (IA)</strong>
+                                {{ item.hoja.resumen_cierre_ia }}
+                            </div>
+                        {% endif %}
+
+                        {% if item.filas_checklist %}
+                            <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px;">
+                                {% for f in item.filas_checklist %}
+                                    <span class="badge" style="font-size: 0.78rem;">
+                                        {{ f.etiqueta }}: {{ f.estado }}{% if f.nota %} ({{ f.nota }}){% endif %}
+                                    </span>
+                                {% endfor %}
+                            </div>
+                        {% endif %}
+
+                        {% if item.hoja and item.hoja.notas_internas %}
+                            <p style="margin-top: 10px; font-size: 0.9rem;">
+                                <strong>Notas internas:</strong> {{ item.hoja.notas_internas }}
+                            </p>
+                        {% endif %}
+
+                        {% if item.hoja and item.hoja.memoria_clave %}
+                            <p style="margin-top: 6px; font-size: 0.88rem;" class="help">
+                                <strong>Memoria clave IA:</strong> {{ item.hoja.memoria_clave }}
+                            </p>
+                        {% endif %}
+
+                        {% if item.orden.items_presupuesto.all or item.repuestos %}
+                            <div style="margin-top: 10px; font-size: 0.88rem;">
+                                <strong>Trabajos y repuestos:</strong>
+                                <ul style="margin: 6px 0 0 18px;">
+                                    {% for p in item.orden.items_presupuesto.all %}
+                                        <li>{{ p.descripcion }} ({{ p.get_tipo_display }}, cant. {{ p.cantidad }}) — ${{ p.subtotal }}</li>
+                                    {% endfor %}
+                                    {% for r in item.repuestos %}
+                                        <li>[Tienda {{ r.sku_snapshot }}] {{ r.description_snapshot }} x{{ r.quantity }} — ${{ r.line_total }}</li>
+                                    {% endfor %}
+                                </ul>
+                            </div>
+                        {% endif %}
+                    </article>
+                {% endfor %}
+            </div>
+        {% else %}
+            <p class="help" style="margin-top: 14px;">Este vehículo aún no tiene órdenes registradas.</p>
+        {% endif %}
+    </section>
+{% endif %}
+{% endblock %}
