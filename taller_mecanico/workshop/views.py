@@ -958,8 +958,8 @@ def hoja_vida_vehiculos(request):
     vehiculos = list(vehiculos_qs[:30])
 
     vehiculo_seleccionado = None
-    if vehiculo_id:
-        vehiculo_seleccionado = Vehiculo.objects.select_related('cliente').filter(pk=vehiculo_id).first()
+    if vehiculo_id and str(vehiculo_id).isdigit():
+        vehiculo_seleccionado = Vehiculo.objects.select_related('cliente').filter(pk=int(vehiculo_id)).first()
     elif q:
         exacto = next((v for v in vehiculos if v.placa.upper() == q.upper()), None)
         vehiculo_seleccionado = exacto or (vehiculos[0] if len(vehiculos) == 1 else None)

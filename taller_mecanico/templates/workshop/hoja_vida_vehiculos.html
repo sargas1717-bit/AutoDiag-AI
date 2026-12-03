@@ -10,10 +10,16 @@
         <input
             type="text"
             name="q"
+            list="placas-sugeridas"
             value="{{ q }}"
-            placeholder="Buscar por placa, marca, modelo o cliente..."
+            placeholder="Escribe o elige la placa (ej. LEG-000002), marca o cliente..."
             style="flex: 1 1 280px; border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; font: inherit; background: rgba(15, 23, 42, 0.75); color: #f8fafc;"
         >
+        <datalist id="placas-sugeridas">
+            {% for v in vehiculos %}
+                <option value="{{ v.placa }}">{{ v.marca }} {{ v.modelo }} ({{ v.anio }})</option>
+            {% endfor %}
+        </datalist>
         <button class="btn primary" type="submit">Buscar vehículo</button>
         {% if q %}
             <a class="btn secondary" href="{% url 'hoja_vida_vehiculos' %}">Limpiar</a>
@@ -46,7 +52,7 @@
                 <p class="help" style="margin-top: 4px;">
                     Motor: {{ vehiculo_seleccionado.motor|default:"N/D" }} ·
                     Color: {{ vehiculo_seleccionado.color|default:"N/D" }} ·
-                    Propietario: {{ vehiculo_seleccionado.cliente.get_full_name|default:vehiculo_seleccionado.cliente.get_username }}
+                    Propietario: {% if vehiculo_seleccionado.cliente %}{{ vehiculo_seleccionado.cliente.get_full_name|default:vehiculo_seleccionado.cliente.get_username }}{% else %}Cliente walk-in{% endif %}
                 </p>
             </div>
             <span class="badge">{{ historial_ordenes|length }} visita(s) registrada(s)</span>
