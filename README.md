@@ -43,18 +43,18 @@ SargasMech AI busca reducir ese tiempo de atención con un proceso inteligente q
 ## Funcionalidades principales
 
 ### 1. Gestión de órdenes de trabajo y taller
-- Registro de cliente (o cliente walk-in) y vehículo.
+- Registro de cliente (o cliente walk-in) y vehículo con **decodificador gratuito de VIN (NHTSA)** para autocompletar marca, modelo, año y motor.
 - Estados de orden con historial de cambios y portal público de seguimiento (`/seguimiento/<token>/`).
 - Asignación de mecánicos, chat de orden, evidencias multimodales y presupuesto interactivo.
-- **Hoja de trabajo interna del mecánico**: checklist rápido (Frenos, Fluidos, Batería, Suspensión, Neumáticos, Motor), notas técnicas internas (ocultas para el cliente) e **informe técnico de cierre generado con IA** al entregar la orden.
-- **Hoja de vida por placa** (`/workshop/vehiculos/historial/`): buscador por placa, marca o cliente con línea de tiempo histórica de todas las visitas, checklists, repuestos e informes de cierre.
+- **Hoja de trabajo interna del mecánico**: checklist rápido (Frenos, Fluidos, Batería, Suspensión, Neumáticos, Motor), **bloque de escáner OBD-II** (códigos DTC y lecturas clave de voltaje, RPM, temperatura y *fuel trim*), notas técnicas internas e **informe técnico de cierre generado con IA** al entregar la orden.
+- **Hoja de vida por placa** (`/workshop/vehiculos/historial/`): buscador por placa, VIN, código DTC (ej. `P0300`), marca o cliente con línea de tiempo histórica de todas las visitas, checklists, lecturas OBD-II, repuestos e informes de cierre.
 - **Recordatorio de aprobación de presupuesto en 1 clic** para el Asesor (mensaje listo para WhatsApp y envío por correo).
 - Tarjeta de **Acciones** organizada en pasos (*1. Para el cliente* / *2. Expediente del taller*) con ayuda contextual flotante (`?`).
 
 ### 2. Pre-diagnóstico, Pool Multi-API y Asistente IA
-- Análisis de síntomas del cliente (texto, imagen y audio) con causas probables, nivel de riesgo y pruebas sugeridas.
-- **Pool Multi-API (Gemini / Ollama)** configurable desde la interfaz por módulo (`diagnostico`, `asistente_mecanico`, `cierre_caja`), con prioridades, fallback automático y panel retraíble de métricas de consumo (**RPM, RPD, TPM, TPD**).
-- **IA Ayudante del Mecánico (chat flotante)**: conversacional por orden con **memoria clave** compacta, lectura en voz alta (TTS), manos libres configurable por palabra clave con tolerancia fonética (en Chrome) y exportación de la bitácora a **PDF**.
+- Análisis de síntomas del cliente (texto, imagen y audio) enriquecido con **VIN y lecturas OBD-II/DTC**, con causas probables, nivel de riesgo y pruebas sugeridas.
+- **Pool Multi-API (Gemini / Ollama)** configurable desde la interfaz por módulo (`diagnostico`, `asistente_mecanico`, `cierre_caja`, `decisiones`), con prioridades, fallback automático y panel retraíble de métricas de consumo (**RPM, RPD, TPM, TPD**).
+- **IA Ayudante del Mecánico (chat flotante)**: conversacional por orden con **memoria clave** compacta, **aplicación en 1 clic de sugerencias al checklist**, lectura en voz alta (TTS), manos libres configurable por palabra clave con tolerancia fonética (en Chrome) y exportación de la bitácora a **PDF**.
 
 ### 3. Tienda, Facturación y Resumen del Negocio
 - Catálogo de repuestos e inventario con alertas de **stock bajo**.
@@ -67,11 +67,12 @@ SargasMech AI busca reducir ese tiempo de atención con un proceso inteligente q
   - **Expediente Técnico PDF**: documento completo interno del taller (pre-diagnóstico IA, checklist, notas internas, memoria clave e informe de cierre IA).
   - **Bitácora IA PDF**: exportación imprimible de la conversación del IA Ayudante del Mecánico.
 - **Archivo automático por placa**: al pasar una orden a **Entregado** (o en 1 clic con *Archivar en correo*), guarda el expediente en `reportes/expedientes/<PLACA>/` y lo envía al **correo de archivo técnico** configurado (`[HOJA-VIDA] <PLACA>`).
-- Envío de reportes al cliente por Telegram y correo electrónico (SMTP).
+- Envío de reportes al cliente por **Telegram individual** (vinculación en 1 clic vía `/start <token>`, menú persistente de consulta de estado/presupuesto/PDF y webhook) y correo electrónico (SMTP).
 
 ### 5. Administración del Sistema (`ADMIN_SISTEMA`)
 - Configuración centralizada de SMTP, **correo de archivo técnico** (con envío automático al entregar), Telegram y pool de APIs de IA.
 - **Test de Salud en 1 clic** para SMTP, Telegram e IA.
+- **Bot de Averías / Chequeo Diario** (`python manage.py healthcheck_diario`): verificación programable desde la interfaz (hora editable) con alertas por Telegram (menú `Salud`, `Stock bajo`, `Caja hoy`) y respaldo por correo de soporte.
 - Monitoreo de **usuarios activos** y **mapa de calor** de uso de la aplicación.
 
 ## Tecnologías utilizadas
@@ -218,12 +219,14 @@ El proyecto cuenta con rutas principales para acceder a los módulos clave:
 /seguimiento/<token>/                          -> Portal público de seguimiento
 /store/                                        -> Tienda y catálogo de repuestos
 /store/resumen-negocio/                        -> Cierre de caja, stock bajo, gráficos y análisis IA
-/workshop/vehiculo/nuevo/                      -> Registrar vehículo
-/workshop/vehiculos/historial/                 -> Hoja de vida por placa (solo taller)
-/workshop/orden/nueva/                         -> Crear nueva orden
+/workshop/vehiculo/nuevo/                      -> Registrar vehículo (con buscador VIN NHTSA)
+/workshop/vehiculo/decodificar-vin/            -> API interna de decodificación de VIN
+/workshop/vehiculos/historial/                 -> Hoja de vida por placa, VIN o DTC (solo taller)
+/workshop/orden/nueva/                         -> Crear nueva orden (con buscador VIN NHTSA)
 /workshop/orden/lista/                         -> Lista de órdenes filtrada por rol
 /workshop/orden/<id>/                          -> Detalle de orden y hoja de trabajo
-/workshop/orden/<id>/hoja-trabajo/             -> Guardar checklist y notas internas
+/workshop/orden/<id>/hoja-trabajo/             -> Guardar checklist, OBD-II/DTC y notas internas
+/workshop/orden/<id>/hoja-trabajo/aplicar-ia/  -> Aplicar sugerencias del IA Ayudante en 1 clic
 /workshop/orden/<id>/resumen-cierre/           -> Generar informe técnico de cierre IA
 /workshop/orden/<id>/archivar-expediente/      -> Guardar en carpeta de placa y enviar a archivo
 /workshop/orden/<id>/asistente-ia/             -> IA Ayudante conversacional del mecánico
