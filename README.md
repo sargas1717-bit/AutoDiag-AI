@@ -1,6 +1,6 @@
-# AutoDiag AI - Sistema de Taller Mecánico con Pre-Diagnóstico IA
+# SargasMech AI - Sistema de Taller Mecánico con Pre-Diagnóstico IA
 
-AutoDiag AI es una aplicación web desarrollada en Django para gestionar el flujo de trabajo de un taller mecánico con diagnóstico asistido por inteligencia artificial. El sistema permite registrar órdenes de servicio, capturar síntomas del cliente, analizar fallas con IA, generar reportes PDF y distribuir información por Telegram o correo electrónico.
+SargasMech AI es una aplicación web desarrollada en Django para gestionar el flujo de trabajo de un taller mecánico con diagnóstico asistido por inteligencia artificial. El sistema permite registrar órdenes de servicio, capturar síntomas del cliente, analizar fallas con IA, generar reportes PDF y distribuir información por Telegram o correo electrónico.
 
 ## Índice
 
@@ -21,7 +21,7 @@ AutoDiag AI es una aplicación web desarrollada en Django para gestionar el fluj
 
 Este proyecto nace para mejorar la eficiencia operativa de talleres automotrices, especialmente en la recepción y triage inicial de vehículos. En muchos talleres, el cliente describe un síntoma de forma imprecisa (ruidos, vibraciones, luces, fallas eléctricas, humo, etc.), lo que genera retrasos y errores al diagnosticar el problema.
 
-AutoDiag AI busca reducir ese tiempo de atención con un proceso inteligente que:
+SargasMech AI busca reducir ese tiempo de atención con un proceso inteligente que:
 
 - recibe la información del vehículo y del cliente,
 - analiza síntomas usando IA,

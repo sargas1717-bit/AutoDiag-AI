@@ -22,7 +22,7 @@
 </head>
 <body>
     <div class="header">
-        <div class="title">AutoDiag AI · Comprobante {{ factura.numero }}</div>
+        <div class="title">SargasMech AI · Comprobante {{ factura.numero }}</div>
         <div class="meta">
             Sede: {{ factura.workshop.nombre }} · Emitida: {{ factura.issued_at|date:"d/m/Y H:i" }} · Estado: {{ factura.get_status_display }}
         </div>
@@ -123,7 +123,7 @@
     {% endif %}
 
     <div class="footer">
-        Generado el {{ fecha_generacion|date:"d/m/Y H:i" }} · AutoDiag AI
+        Generado el {{ fecha_generacion|date:"d/m/Y H:i" }} · SargasMech AI
     </div>
 </body>
 </html>

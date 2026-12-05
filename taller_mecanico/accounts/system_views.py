@@ -142,7 +142,7 @@ def configurar_sistema(request):
                 conn = get_configured_email_connection()
                 if destino:
                     msg = EmailMultiAlternatives(
-                        'AutoDiag AI · Prueba de correo SMTP',
+                        'SargasMech AI · Prueba de correo SMTP',
                         'Esta es una prueba de envío SMTP desde Sistema, APIs y Gmail. Todo funciona correctamente.',
                         get_configured_from_email(),
                         [destino],
@@ -180,7 +180,7 @@ def configurar_sistema(request):
             try:
                 payload = json.dumps({
                     'chat_id': chat_id,
-                    'text': '✅ AutoDiag AI: prueba de conexión Telegram exitosa.',
+                    'text': '✅ SargasMech AI: prueba de conexión Telegram exitosa.',
                 }).encode('utf-8')
                 req = urllib.request.Request(
                     f'https://api.telegram.org/bot{token}/sendMessage',

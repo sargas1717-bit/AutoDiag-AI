@@ -449,7 +449,7 @@ def _construir_recordatorio_aprobacion(request, orden, store_items, config_distr
         f'💰 *Total pendiente por aprobar:* ${monto:.2f}',
         f'🔗 *Revisar y aprobar aquí:* {enlace}',
         '',
-        f'{orden.taller.nombre} · AutoDiag AI',
+        f'{orden.taller.nombre} · SargasMech AI',
     ])
 
     whatsapp_url = ''

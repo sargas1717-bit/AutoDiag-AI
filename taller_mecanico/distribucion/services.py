@@ -177,7 +177,7 @@ def _esc(valor, quote=True):
 
 def _construir_caption_telegram(orden, resumen, enlace_seguimiento=''):
     lineas = [
-        '🔧 <b>AutoDiag AI · Reporte de Taller</b>',
+        '🔧 <b>SargasMech AI · Reporte de Taller</b>',
         '━━━━━━━━━━━━━━━━━━━━',
         f'📋 <b>Orden:</b> <code>{_esc(orden.codigo_orden)}</code>',
         f'🎫 <b>Ticket:</b> <code>{_esc(orden.ticket)}</code>',
@@ -245,7 +245,7 @@ def _construir_email_html(
         'border:1px solid #e2e8f0;">'
         '<div style="background:#0f172a;padding:20px 24px;border-bottom:4px solid #f59e0b;">'
         '<div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#fbbf24;font-weight:700;">'
-        'AutoDiag AI · Taller Mecánico</div>'
+        'SargasMech AI · Taller Mecánico</div>'
         '<h1 style="margin:6px 0 0;font-size:20px;line-height:1.3;color:#ffffff;">'
         f'Reporte de Orden {_esc(orden.codigo_orden)}</h1>'
         f'<div style="margin-top:4px;font-size:13px;color:#cbd5e1;">Ticket: {_esc(orden.ticket)}</div>'
@@ -258,7 +258,7 @@ def _construir_email_html(
         f'{botones_html}'
         '</div>'
         '<div style="padding:14px 24px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b;">'
-        'AutoDiag AI · Mensaje automático del sistema de taller.'
+        'SargasMech AI · Mensaje automático del sistema de taller.'
         '</div></div></body></html>'
     )
 
@@ -271,7 +271,7 @@ def construir_mensaje_whatsapp(
 ):
     resumen = _resumen_orden(orden)
     partes = [
-        '🔧 *AutoDiag AI · Estado de tu Orden*',
+        '🔧 *SargasMech AI · Estado de tu Orden*',
         '━━━━━━━━━━━━━━━━━━━━',
         f'📋 *Orden:* `{orden.codigo_orden}`',
         f'🎫 *Ticket / seguimiento:* `{orden.ticket}`',
@@ -289,7 +289,7 @@ def construir_mensaje_whatsapp(
         partes.append(f'📄 *Reporte PDF:* {enlace_pdf}')
     if telefono_taller:
         partes.append(f'📞 *Contacto del taller:* {telefono_taller}')
-    partes.extend(['', '_AutoDiag AI · Taller mecánico_'])
+    partes.extend(['', '_SargasMech AI · Taller mecánico_'])
     return '\n'.join(partes)
 
 
@@ -362,7 +362,7 @@ def enviar_reporte(
     remitente = ConfiguracionRemitente.obtener()
     resumen = _resumen_orden(orden)
     cuerpo = (
-        f'AutoDiag AI · Reporte del Taller\n'
+        f'SargasMech AI · Reporte del Taller\n'
         f'================================\n\n'
         f'Orden: {orden.codigo_orden}\n'
         f'Ticket / seguimiento: {orden.ticket}\n'
@@ -610,7 +610,7 @@ def procesar_update_telegram(update):
 
             enviar_mensaje_telegram_texto(
                 chat_id,
-                '🛠️ Menú de administración AutoDiag AI activo. Elige una opción abajo:',
+                '🛠️ Menú de administración SargasMech AI activo. Elige una opción abajo:',
                 reply_markup=TELEGRAM_ADMIN_KEYBOARD,
             )
             return {'procesado': True, 'comando_admin': 'menu'}

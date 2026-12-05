@@ -107,9 +107,9 @@ def diagnosticar_salud_sistema():
 
     todo_ok = len(averias) == 0
     encabezado = (
-        f'✅ AutoDiag AI · Chequeo {ahora:%d/%m/%Y %H:%M} — TODO EN ORDEN'
+        f'✅ SargasMech AI · Chequeo {ahora:%d/%m/%Y %H:%M} — TODO EN ORDEN'
         if todo_ok
-        else f'🚨 AutoDiag AI · ALERTA DE AVERÍA ({ahora:%d/%m/%Y %H:%M})'
+        else f'🚨 SargasMech AI · ALERTA DE AVERÍA ({ahora:%d/%m/%Y %H:%M})'
     )
     cuerpo = encabezado + '\n' + '\n'.join(f'• {c}' for c in checks)
     if averias:
@@ -156,9 +156,9 @@ def enviar_chequeo_diario(forzar=False):
         try:
             conn = get_configured_email_connection()
             asunto = (
-                f'[AutoDiag AI] Chequeo diario OK ({ahora:%d/%m/%Y})'
+                f'[SargasMech AI] Chequeo diario OK ({ahora:%d/%m/%Y})'
                 if diag['todo_ok']
-                else f'[AutoDiag AI] ALERTA DE AVERÍA ({ahora:%d/%m/%Y})'
+                else f'[SargasMech AI] ALERTA DE AVERÍA ({ahora:%d/%m/%Y})'
             )
             msg = EmailMultiAlternatives(
                 asunto,

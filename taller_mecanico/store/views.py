@@ -1430,7 +1430,7 @@ def factura_send(request, factura_id):
                 cuerpo=(
                     f'Hola {factura.display_customer},\n\n'
                     f'Adjuntamos tu factura {factura.numero} por un total de ${factura.total:.2f} '
-                    f'({factura.get_status_display()}).\n\nAutoDiag AI'
+                    f'({factura.get_status_display()}).\n\nSargasMech AI'
                 ),
                 from_email=from_email,
             )

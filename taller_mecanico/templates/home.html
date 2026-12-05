@@ -8,11 +8,11 @@
         {% if es_cliente_actual %}
             <span class="eyebrow">Inicio de cliente</span>
             <h1>Hola, {{ user.get_full_name|default:user.get_username }}</h1>
-            <p class="subtitle">Bienvenido a AutoDiag AI. Desde esta portada puedes conocer los servicios disponibles y abrir tu panel personal para consultar tus órdenes.</p>
+            <p class="subtitle">Bienvenido a SargasMech AI. Desde esta portada puedes conocer los servicios disponibles y abrir tu panel personal para consultar tus órdenes.</p>
         {% elif es_tecnico_actual %}
             <span class="eyebrow">Inicio del técnico</span>
             <h1>Bienvenido al taller</h1>
-            <p class="subtitle">AutoDiag AI te acompaña en el diagnóstico, las evidencias y el seguimiento de los trabajos asignados.</p>
+            <p class="subtitle">SargasMech AI te acompaña en el diagnóstico, las evidencias y el seguimiento de los trabajos asignados.</p>
         {% else %}
             <span class="eyebrow">Inicio del taller</span>
             <h1>Recepción y diagnóstico inteligente</h1>
