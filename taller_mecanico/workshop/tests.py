@@ -701,3 +701,32 @@ class HistorialCambioOrdenTests(TestCase):
         hv = self.client.get(reverse('hoja_vida_vehiculos'), {'q': self.orden.vehiculo.placa})
         self.assertContains(hv, 'Resumen en español listo.')
         self.assertContains(hv, '21V123000')
+
+    def test_nhtsa_post_browser_fallback_y_decodificador_dtc_local(self):
+        import json
+        from .obd_codes import decodificar_dtcs
+
+        dtcs = decodificar_dtcs('p0300; p0171')
+        self.assertEqual(dtcs[0]['codigo'], 'P0300')
+        self.assertIn('misfire', dtcs[0]['descripcion'].lower())
+        self.assertEqual(dtcs[1]['codigo'], 'P0171')
+        self.assertIn('mezcla pobre', dtcs[1]['descripcion'].lower())
+
+        self.client.force_login(self.mecanico)
+        post_resp = self.client.post(
+            reverse('consultar_nhtsa_orden', args=[self.orden.pk]),
+            data=json.dumps({
+                'recalls_raw': [
+                    {'NHTSACampaignNumber': '24V001', 'Component': 'BRAKES', 'Summary': 'Brake hose check.'}
+                ],
+                'complaints_raw': [],
+            }),
+            content_type='application/json',
+        )
+        self.assertEqual(post_resp.status_code, 200)
+        payload = post_resp.json()
+        self.assertEqual(payload['total_recalls'], 1)
+        self.assertEqual(payload['recalls'][0]['componente'], 'Frenos')
+
+        det_mec = self.client.get(reverse('orden_detalle', args=[self.orden.pk]))
+        self.assertContains(det_mec, 'id="dtc-dict-es"')

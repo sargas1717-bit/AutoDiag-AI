@@ -581,7 +581,9 @@
                         <strong>Escáner / OBD-II (alimenta Pre-diagnóstico, IA Ayudante y Hoja de Vida)</strong>
                         <label class="field" style="margin-top: 6px;">
                             <span>Códigos de falla (DTC)</span>
-                            <input type="text" name="codigos_dtc" value="{% if hoja_trabajo %}{{ hoja_trabajo.codigos_dtc }}{% endif %}" placeholder="Ej. P0300, P0171, C0035">
+                            <input type="text" id="input-codigos-dtc" name="codigos_dtc" value="{% if hoja_trabajo %}{{ hoja_trabajo.codigos_dtc }}{% endif %}" placeholder="Ej. P0300, P0171, C0035">
+                            <div id="dtc-decoded-list" class="help" style="margin-top: 6px;"></div>
+                            {% if dtc_diccionario_es %}{{ dtc_diccionario_es|json_script:"dtc-dict-es" }}{% endif %}
                         </label>
                         <div class="order-edit-grid">
                             <label class="field">
@@ -1013,6 +1015,29 @@
             }
         }
 
+        async function fetchNhtsaFromBrowser() {
+            const make = "{{ orden.vehiculo.marca|escapejs }}".trim();
+            const model = "{{ orden.vehiculo.modelo|escapejs }}".trim().replace(/\s+\d{4}$/, '').trim();
+            const year = "{{ orden.vehiculo.anio }}".trim();
+            const rUrl = 'https://api.nhtsa.gov/recalls/recallsByVehicle?make=' + encodeURIComponent(make) + '&model=' + encodeURIComponent(model) + '&modelYear=' + encodeURIComponent(year);
+            const cUrl = 'https://api.nhtsa.gov/complaints/complaintsByVehicle?make=' + encodeURIComponent(make) + '&model=' + encodeURIComponent(model) + '&modelYear=' + encodeURIComponent(year);
+            const [rRes, cRes] = await Promise.all([
+                fetch(rUrl).then((r) => (r.ok ? r.json() : { results: [] })).catch(() => ({ results: [] })),
+                fetch(cUrl).then((r) => (r.ok ? r.json() : { results: [] })).catch(() => ({ results: [] })),
+            ]);
+            const csrfMatch = document.cookie.match(/(^| )csrftoken=([^;]+)/);
+            const csrf = csrfMatch ? decodeURIComponent(csrfMatch[2]) : '';
+            const saveResp = await fetch("{% url 'consultar_nhtsa_orden' orden.pk %}", {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+                body: JSON.stringify({
+                    recalls_raw: rRes.results || [],
+                    complaints_raw: cRes.results || [],
+                }),
+            });
+            return saveResp.json();
+        }
+
         async function loadNhtsa(traducir, forzar) {
             btn.disabled = true;
             btn.textContent = traducir ? 'Traduciendo con IA...' : 'Consultando NHTSA...';
@@ -1026,7 +1051,10 @@
                 if (forzar) params.set('forzar', '1');
                 const qs = params.toString();
                 const resp = await fetch("{% url 'consultar_nhtsa_orden' orden.pk %}" + (qs ? '?' + qs : ''));
-                const data = await resp.json();
+                let data = await resp.json();
+                if (!resp.ok && resp.status === 502) {
+                    data = await fetchNhtsaFromBrowser();
+                }
                 if (!data.ok) {
                     box.innerHTML = '<p class="help">' + escHtml(data.error || 'No se pudo consultar NHTSA.') + '</p>';
                     return;
@@ -1048,6 +1076,33 @@
         }
 
         btn.addEventListener('click', () => loadNhtsa(false, Boolean(cachedScript)));
+    })();
+
+    (function () {
+        const dtcInput = document.getElementById('input-codigos-dtc');
+        const dtcBox = document.getElementById('dtc-decoded-list');
+        const dictEl = document.getElementById('dtc-dict-es');
+        if (!dtcInput || !dtcBox || !dictEl) return;
+
+        let dict = {};
+        try { dict = JSON.parse(dictEl.textContent); } catch (e) {}
+
+        function renderDtcs() {
+            const codes = dtcInput.value.split(/[;,]+/).map((s) => s.trim().toUpperCase()).filter(Boolean);
+            if (!codes.length) {
+                dtcBox.innerHTML = '';
+                return;
+            }
+            dtcBox.innerHTML = '';
+            codes.forEach((c) => {
+                const line = document.createElement('div');
+                const desc = dict[c] || 'Código específico del fabricante o no catalogado localmente';
+                line.textContent = c + ': ' + desc;
+                dtcBox.appendChild(line);
+            });
+        }
+        dtcInput.addEventListener('input', renderDtcs);
+        renderDtcs();
     })();
 </script>
 

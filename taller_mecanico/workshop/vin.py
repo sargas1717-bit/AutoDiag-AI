@@ -99,10 +99,42 @@ def _get_json_nhtsa(url, timeout=10):
         raise RuntimeError(f'No se pudo consultar NHTSA: {exc}') from exc
 
 
+def normalizar_nhtsa_vehiculo_payload(marca, modelo, anio_str, recalls_raw, complaints_raw):
+    recalls = [
+        {
+            'campana': (r.get('NHTSACampaignNumber') or '').strip(),
+            'componente': _traducir_componente_nhtsa(r.get('Component')),
+            'resumen': (r.get('Summary') or '').strip()[:320],
+            'consecuencia': (r.get('Consequence') or '').strip()[:220],
+        }
+        for r in (recalls_raw or [])[:5]
+    ]
+    complaints = [
+        {
+            'componente': _traducir_componente_nhtsa(c.get('components')),
+            'resumen': (c.get('summary') or '').strip()[:320],
+            'fecha': (c.get('dateOfIncident') or c.get('dateComplaintFiled') or '').strip(),
+        }
+        for c in (complaints_raw or [])[:5]
+    ]
+    return {
+        'ok': True,
+        'vehiculo': f'{marca} {modelo} ({anio_str})',
+        'total_recalls': len(recalls_raw or []),
+        'recalls': recalls,
+        'total_complaints': len(complaints_raw or []),
+        'complaints': complaints,
+    }
+
+
 def consultar_nhtsa_vehiculo(marca, modelo, anio):
     """Consulta Recalls oficiales y fallas/quejas comunes en NHTSA por Marca/Modelo/Año."""
-    marca_q = urllib.parse.quote((marca or '').strip())
-    modelo_q = urllib.parse.quote((modelo or '').strip())
+    import re
+
+    marca_limpia = (marca or '').strip()
+    modelo_limpio = re.sub(r'\s+\d{4}$', '', (modelo or '').strip()).strip()
+    marca_q = urllib.parse.quote(marca_limpia)
+    modelo_q = urllib.parse.quote(modelo_limpio)
     anio_str = str(anio or '').strip()
     if not (marca_q and modelo_q and anio_str.isdigit()):
         raise ValueError('El vehículo debe tener marca, modelo y año válidos para consultar NHTSA.')
@@ -118,33 +150,9 @@ def consultar_nhtsa_vehiculo(marca, modelo, anio):
 
     recalls_raw = _get_json_nhtsa(recalls_url).get('results') or []
     complaints_raw = _get_json_nhtsa(complaints_url).get('results') or []
-
-    recalls = [
-        {
-            'campana': (r.get('NHTSACampaignNumber') or '').strip(),
-            'componente': _traducir_componente_nhtsa(r.get('Component')),
-            'resumen': (r.get('Summary') or '').strip()[:320],
-            'consecuencia': (r.get('Consequence') or '').strip()[:220],
-        }
-        for r in recalls_raw[:5]
-    ]
-    complaints = [
-        {
-            'componente': _traducir_componente_nhtsa(c.get('components')),
-            'resumen': (c.get('summary') or '').strip()[:320],
-            'fecha': (c.get('dateOfIncident') or c.get('dateComplaintFiled') or '').strip(),
-        }
-        for c in complaints_raw[:5]
-    ]
-
-    return {
-        'ok': True,
-        'vehiculo': f'{marca} {modelo} ({anio_str})',
-        'total_recalls': len(recalls_raw),
-        'recalls': recalls,
-        'total_complaints': len(complaints_raw),
-        'complaints': complaints,
-    }
+    return normalizar_nhtsa_vehiculo_payload(
+        marca_limpia, modelo_limpio, anio_str, recalls_raw, complaints_raw
+    )
 
 
 def resumir_nhtsa_espanol(datos):

@@ -195,7 +195,23 @@
             statusEl.textContent = 'Consultando NHTSA...';
             try {
                 const resp = await fetch("{% url 'decodificar_vin_api' %}?vin=" + encodeURIComponent(vin));
-                const data = await resp.json();
+                let data = await resp.json();
+                if (!resp.ok && resp.status === 502) {
+                    const direct = await fetch('https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVin/' + encodeURIComponent(vin) + '?format=json').then((r) => r.json());
+                    const map = {};
+                    (direct.Results || []).forEach((it) => {
+                        if (it.Variable && it.Value && it.Value !== 'Not Applicable') map[it.Variable] = String(it.Value).trim();
+                    });
+                    const cil = map['Displacement (L)'] ? map['Displacement (L)'] + 'L' : '';
+                    data = {
+                        ok: Boolean(map['Make'] || map['Model'] || map['Model Year']),
+                        vin: vin,
+                        marca: map['Make'] ? map['Make'].charAt(0).toUpperCase() + map['Make'].slice(1).toLowerCase() : '',
+                        modelo: map['Model'] || '',
+                        anio: map['Model Year'] || '',
+                        motor: cil,
+                    };
+                }
                 if (data.ok) {
                     const marca = document.getElementById('id_marca');
                     const modelo = document.getElementById('id_modelo');

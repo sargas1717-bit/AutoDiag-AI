@@ -252,35 +252,62 @@ def decodificar_vin_api(request):
 
 
 @login_required
+@require_http_methods(['GET', 'POST'])
 def consultar_nhtsa_orden(request, orden_id):
-    """Consulta Recalls oficiales y quejas comunes en NHTSA y los guarda en el vehículo."""
+    """Consulta Recalls oficiales y quejas comunes en NHTSA y los guarda en el vehículo.
+
+    Acepta GET (consulta desde el servidor) o POST (respaldo enviado desde el navegador
+    cuando el servidor tiene proxy restringido, ej. PythonAnywhere gratuito).
+    """
     orden = get_object_or_404(OrdenFalla.objects.select_related('vehiculo'), pk=orden_id)
     if not puede_gestionar_diagnostico_ia(request.user, orden):
         raise PermissionDenied
 
+    import re
     from django.utils import timezone
-    from .vin import consultar_nhtsa_vehiculo, resumir_nhtsa_espanol
+    from .vin import (
+        consultar_nhtsa_vehiculo,
+        normalizar_nhtsa_vehiculo_payload,
+        resumir_nhtsa_espanol,
+    )
 
     vehiculo = orden.vehiculo
-    forzar = request.GET.get('forzar') == '1'
     traducir = request.GET.get('traducir') == '1'
 
-    if vehiculo.nhtsa_cache and not forzar:
-        datos = dict(vehiculo.nhtsa_cache)
-    else:
+    if request.method == 'POST':
         try:
-            datos = consultar_nhtsa_vehiculo(
-                vehiculo.marca,
-                vehiculo.modelo,
-                vehiculo.anio,
-            )
-        except ValueError as exc:
-            return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
-        except RuntimeError as exc:
-            return JsonResponse({'ok': False, 'error': str(exc)}, status=502)
+            body = json.loads(request.body.decode('utf-8')) if request.body else {}
+        except (ValueError, UnicodeDecodeError):
+            body = {}
+        modelo_limpio = re.sub(r'\s+\d{4}$', '', (vehiculo.modelo or '').strip()).strip()
+        datos = normalizar_nhtsa_vehiculo_payload(
+            vehiculo.marca,
+            modelo_limpio,
+            vehiculo.anio,
+            body.get('recalls_raw') or [],
+            body.get('complaints_raw') or [],
+        )
         vehiculo.nhtsa_cache = datos
         vehiculo.nhtsa_actualizado_en = timezone.now()
         vehiculo.save(update_fields=['nhtsa_cache', 'nhtsa_actualizado_en'])
+    else:
+        forzar = request.GET.get('forzar') == '1'
+        if vehiculo.nhtsa_cache and not forzar:
+            datos = dict(vehiculo.nhtsa_cache)
+        else:
+            try:
+                datos = consultar_nhtsa_vehiculo(
+                    vehiculo.marca,
+                    vehiculo.modelo,
+                    vehiculo.anio,
+                )
+            except ValueError as exc:
+                return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
+            except RuntimeError as exc:
+                return JsonResponse({'ok': False, 'error': str(exc)}, status=502)
+            vehiculo.nhtsa_cache = datos
+            vehiculo.nhtsa_actualizado_en = timezone.now()
+            vehiculo.save(update_fields=['nhtsa_cache', 'nhtsa_actualizado_en'])
 
     if traducir and (datos.get('recalls') or datos.get('complaints')) and not datos.get('resumen_es'):
         resumen_es = resumir_nhtsa_espanol(datos)
@@ -422,6 +449,7 @@ def orden_detalle(request, orden_id):
             if (orden.vehiculo.nhtsa_cache and puede_gestionar_diagnostico_ia(request.user, orden))
             else None
         ),
+        'dtc_diccionario_es': _dtc_diccionario_si_autorizado(request.user, orden),
         'ultimo_analisis': (
             orden.analisis_ia.order_by('-creado_en', '-pk').first()
             if puede_ver_diagnostico_ia(request.user, orden)
@@ -459,6 +487,14 @@ def _telegram_deep_link_seguro(orden):
         return construir_enlace_telegram_orden(orden)
     except Exception:
         return ''
+
+
+def _dtc_diccionario_si_autorizado(user, orden):
+    if not puede_gestionar_diagnostico_ia(user, orden):
+        return {}
+    from .obd_codes import DTC_ES
+
+    return DTC_ES
 
 
 def _construir_recordatorio_aprobacion(request, orden, store_items, config_distribucion):
