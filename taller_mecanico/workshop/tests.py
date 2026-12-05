@@ -579,3 +579,35 @@ class HistorialCambioOrdenTests(TestCase):
         self.assertEqual(hoja.checklist['frenos']['estado'], 'CRITICO')
         self.assertEqual(hoja.checklist['frenos']['nota'], 'Pastillas en 2mm')
         self.assertEqual(hoja.checklist['bateria']['estado'], 'OK')
+
+    def test_decodificar_vin_nhtsa_endpoint(self):
+        import io
+        import json
+        from unittest.mock import MagicMock, patch
+
+        self.client.force_login(self.asesor)
+        # VIN corto devuelve 400
+        bad = self.client.get(reverse('decodificar_vin_api'), {'vin': '1234'})
+        self.assertEqual(bad.status_code, 400)
+
+        fake_payload = {
+            'Results': [
+                {'Variable': 'Make', 'Value': 'HONDA'},
+                {'Variable': 'Model', 'Value': 'Civic'},
+                {'Variable': 'Model Year', 'Value': '2018'},
+                {'Variable': 'Displacement (L)', 'Value': '1.5'},
+                {'Variable': 'Engine Number of Cylinders', 'Value': '4'},
+            ]
+        }
+        fake_resp = MagicMock()
+        fake_resp.__enter__.return_value = io.BytesIO(json.dumps(fake_payload).encode('utf-8'))
+        with patch('workshop.vin.urllib.request.urlopen', return_value=fake_resp):
+            ok = self.client.get(reverse('decodificar_vin_api'), {'vin': '2hgfc2f59jh500001'})
+        self.assertEqual(ok.status_code, 200)
+        data = ok.json()
+        self.assertTrue(data['ok'])
+        self.assertEqual(data['vin'], '2HGFC2F59JH500001')
+        self.assertEqual(data['marca'], 'Honda')
+        self.assertEqual(data['modelo'], 'Civic')
+        self.assertEqual(data['anio'], 2018)
+        self.assertEqual(data['motor'], '1.5L (4 cil.)')

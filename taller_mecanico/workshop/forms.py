@@ -19,8 +19,9 @@ from .models import (
 class VehiculoForm(forms.ModelForm):
     class Meta:
         model = Vehiculo
-        fields = ['placa', 'marca', 'modelo', 'anio', 'motor', 'color', 'cliente']
+        fields = ['placa', 'vin', 'marca', 'modelo', 'anio', 'motor', 'color', 'cliente']
         widgets = {
+            'vin': forms.TextInput(attrs={'maxlength': 17, 'placeholder': 'Opcional · 17 caracteres'}),
             'anio': forms.NumberInput(attrs={'min': 1900, 'max': timezone.now().year + 1}),
         }
 
@@ -29,9 +30,13 @@ class VehiculoForm(forms.ModelForm):
         self.fields['cliente'].queryset = User.objects.filter(
             perfil__rol=PerfilUsuario.Rol.CLIENTE
         ).order_by('first_name', 'last_name', 'username')
+        self.fields['vin'].required = False
         self.fields['cliente'].required = False
         self.fields['motor'].required = False
         self.fields['color'].required = False
+
+    def clean_vin(self):
+        return (self.cleaned_data.get('vin') or '').strip().upper()
 
 
 class OrdenFallaForm(forms.ModelForm):
@@ -48,6 +53,12 @@ class OrdenFallaForm(forms.ModelForm):
         ),
     )
     placa = forms.CharField(label='Placa', max_length=20, required=False)
+    vin = forms.CharField(
+        label='VIN / Serial de carrocería (opcional)',
+        max_length=17,
+        required=False,
+        widget=forms.TextInput(attrs={'maxlength': 17, 'placeholder': '17 caracteres para autocompletar'}),
+    )
     marca = forms.CharField(label='Marca', max_length=50, required=False)
     modelo = forms.CharField(label='Modelo', max_length=50, required=False)
     nuevas_etiquetas = forms.CharField(
@@ -157,6 +168,7 @@ class OrdenFallaForm(forms.ModelForm):
         if not self.cleaned_data.get('vehiculo'):
             self.instance.vehiculo = Vehiculo.objects.create(
                 placa=self.cleaned_data['placa'].strip().upper(),
+                vin=self.cleaned_data.get('vin', '').strip().upper(),
                 marca=self.cleaned_data['marca'].strip(),
                 modelo=self.cleaned_data['modelo'].strip(),
                 anio=self.cleaned_data['anio'],

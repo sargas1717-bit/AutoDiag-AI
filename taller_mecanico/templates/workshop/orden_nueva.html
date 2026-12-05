@@ -31,10 +31,18 @@
                 {% endif %}
                 <div id="new-vehicle-fields">
                     {% for field in form %}
-                        {% if field.name == 'placa' or field.name == 'marca' or field.name == 'modelo' or field.name == 'anio' or field.name == 'motor' %}
+                        {% if field.name == 'placa' or field.name == 'vin' or field.name == 'marca' or field.name == 'modelo' or field.name == 'anio' or field.name == 'motor' %}
                             <div class="field">
                                 <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-                                {{ field }}
+                                {% if field.name == 'vin' %}
+                                    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                                        {{ field }}
+                                        <button class="btn secondary" type="button" id="btn-lookup-vin-order">Buscar por VIN</button>
+                                    </div>
+                                    <p id="vin-lookup-status-order" class="help">Opcional: ingresa 17 caracteres y pulsa Buscar por VIN para autocompletar con NHTSA.</p>
+                                {% else %}
+                                    {{ field }}
+                                {% endif %}
                                 {% if field.help_text %}<p class="help">{{ field.help_text|safe }}</p>{% endif %}
                                 {% for error in field.errors %}<p class="errorlist">{{ error }}</p>{% endfor %}
                             </div>
@@ -169,6 +177,45 @@
 
         vehiculoSelect.addEventListener('change', toggleNewVehicle);
         toggleNewVehicle();
+    })();
+
+    (function () {
+        const btn = document.getElementById('btn-lookup-vin-order');
+        const statusEl = document.getElementById('vin-lookup-status-order');
+        const vinInput = document.getElementById('id_vin');
+        if (!btn || !vinInput) return;
+
+        btn.addEventListener('click', async () => {
+            const vin = vinInput.value.trim().toUpperCase();
+            if (vin.length !== 17) {
+                statusEl.textContent = 'Ingresa un VIN válido de 17 caracteres.';
+                return;
+            }
+            btn.disabled = true;
+            statusEl.textContent = 'Consultando NHTSA...';
+            try {
+                const resp = await fetch("{% url 'decodificar_vin_api' %}?vin=" + encodeURIComponent(vin));
+                const data = await resp.json();
+                if (data.ok) {
+                    const marca = document.getElementById('id_marca');
+                    const modelo = document.getElementById('id_modelo');
+                    const anio = document.getElementById('id_anio');
+                    const motor = document.getElementById('id_motor');
+                    if (marca && data.marca) marca.value = data.marca;
+                    if (modelo && data.modelo) modelo.value = data.modelo;
+                    if (anio && data.anio) anio.value = data.anio;
+                    if (motor && data.motor) motor.value = data.motor;
+                    vinInput.value = data.vin;
+                    statusEl.textContent = 'Cargado desde NHTSA: ' + [data.marca, data.modelo, data.anio].filter(Boolean).join(' ');
+                } else {
+                    statusEl.textContent = data.error || 'No se encontraron datos para ese VIN.';
+                }
+            } catch (e) {
+                statusEl.textContent = 'Error de conexión consultando NHTSA.';
+            } finally {
+                btn.disabled = false;
+            }
+        });
     })();
 </script>
 {% endblock %}

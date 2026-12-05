@@ -32,6 +32,7 @@ class Vehiculo(models.Model):
     """Vehículo registrado con los datos necesarios para el pre-diagnóstico."""
 
     placa = models.CharField('Placa', max_length=20, unique=True)
+    vin = models.CharField('VIN / Serial de carrocería', max_length=17, blank=True)
     marca = models.CharField('Marca', max_length=50)
     modelo = models.CharField('Modelo', max_length=50)
     anio = models.PositiveIntegerField('Año')

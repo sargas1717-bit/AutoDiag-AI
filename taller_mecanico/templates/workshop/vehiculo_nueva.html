@@ -8,6 +8,11 @@
     <h1>{{ title }}</h1>
     <p class="subtitle">Registra placa, marca, modelo, año y motor para reutilizar el vehículo en futuras órdenes.</p>
 
+    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin: 14px 0; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: rgba(15, 23, 42, 0.5);">
+        <button class="btn secondary" type="button" id="btn-lookup-vin">Autocompletar con VIN (NHTSA)</button>
+        <span id="vin-lookup-status" class="help">Escribe el VIN de 17 caracteres en el campo VIN y pulsa el botón para llenar Marca, Modelo, Año y Motor.</span>
+    </div>
+
     <form method="post">
         {% csrf_token %}
         {% if form.non_field_errors %}
@@ -30,4 +35,44 @@
         </div>
     </form>
 </div>
+<script>
+    (function () {
+        const btn = document.getElementById('btn-lookup-vin');
+        const statusEl = document.getElementById('vin-lookup-status');
+        const vinInput = document.getElementById('id_vin');
+        if (!btn || !vinInput) return;
+
+        btn.addEventListener('click', async () => {
+            const vin = vinInput.value.trim().toUpperCase();
+            if (vin.length !== 17) {
+                statusEl.textContent = 'Ingresa un VIN válido de 17 caracteres.';
+                return;
+            }
+            btn.disabled = true;
+            statusEl.textContent = 'Consultando NHTSA...';
+            try {
+                const resp = await fetch("{% url 'decodificar_vin_api' %}?vin=" + encodeURIComponent(vin));
+                const data = await resp.json();
+                if (data.ok) {
+                    const marca = document.getElementById('id_marca');
+                    const modelo = document.getElementById('id_modelo');
+                    const anio = document.getElementById('id_anio');
+                    const motor = document.getElementById('id_motor');
+                    if (marca && data.marca) marca.value = data.marca;
+                    if (modelo && data.modelo) modelo.value = data.modelo;
+                    if (anio && data.anio) anio.value = data.anio;
+                    if (motor && data.motor) motor.value = data.motor;
+                    vinInput.value = data.vin;
+                    statusEl.textContent = 'Datos cargados desde NHTSA (' + [data.marca, data.modelo, data.anio].filter(Boolean).join(' ') + ').';
+                } else {
+                    statusEl.textContent = data.error || 'No se encontraron datos para ese VIN.';
+                }
+            } catch (e) {
+                statusEl.textContent = 'Error de conexión consultando NHTSA.';
+            } finally {
+                btn.disabled = false;
+            }
+        });
+    })();
+</script>
 {% endblock %}

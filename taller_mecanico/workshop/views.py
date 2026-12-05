@@ -238,6 +238,20 @@ def vehiculo_nueva(request):
 
 
 @login_required
+def decodificar_vin_api(request):
+    from .vin import decodificar_vin_nhtsa
+
+    vin = (request.GET.get('vin') or '').strip()
+    try:
+        datos = decodificar_vin_nhtsa(vin)
+    except ValueError as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
+    except RuntimeError as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=502)
+    return JsonResponse(datos)
+
+
+@login_required
 def orden_detalle(request, orden_id):
     orden = get_object_or_404(
         OrdenFalla.objects.select_related(
