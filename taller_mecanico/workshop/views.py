@@ -252,6 +252,47 @@ def decodificar_vin_api(request):
 
 
 @login_required
+def consultar_nhtsa_orden(request, orden_id):
+    """Consulta Recalls oficiales y quejas comunes en NHTSA y los guarda en el vehículo."""
+    orden = get_object_or_404(OrdenFalla.objects.select_related('vehiculo'), pk=orden_id)
+    if not puede_gestionar_diagnostico_ia(request.user, orden):
+        raise PermissionDenied
+
+    from django.utils import timezone
+    from .vin import consultar_nhtsa_vehiculo, resumir_nhtsa_espanol
+
+    vehiculo = orden.vehiculo
+    forzar = request.GET.get('forzar') == '1'
+    traducir = request.GET.get('traducir') == '1'
+
+    if vehiculo.nhtsa_cache and not forzar:
+        datos = dict(vehiculo.nhtsa_cache)
+    else:
+        try:
+            datos = consultar_nhtsa_vehiculo(
+                vehiculo.marca,
+                vehiculo.modelo,
+                vehiculo.anio,
+            )
+        except ValueError as exc:
+            return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
+        except RuntimeError as exc:
+            return JsonResponse({'ok': False, 'error': str(exc)}, status=502)
+        vehiculo.nhtsa_cache = datos
+        vehiculo.nhtsa_actualizado_en = timezone.now()
+        vehiculo.save(update_fields=['nhtsa_cache', 'nhtsa_actualizado_en'])
+
+    if traducir and (datos.get('recalls') or datos.get('complaints')) and not datos.get('resumen_es'):
+        resumen_es = resumir_nhtsa_espanol(datos)
+        if resumen_es:
+            datos['resumen_es'] = resumen_es
+            vehiculo.nhtsa_cache = datos
+            vehiculo.save(update_fields=['nhtsa_cache'])
+
+    return JsonResponse(datos)
+
+
+@login_required
 def orden_detalle(request, orden_id):
     orden = get_object_or_404(
         OrdenFalla.objects.select_related(
@@ -376,6 +417,11 @@ def orden_detalle(request, orden_id):
         ),
         'hoja_memoria_clave': hoja_obj.memoria_clave if hoja_obj else '',
         'hoja_estado_choices': HojaTrabajoTaller.ESTADO_ITEM_CHOICES,
+        'nhtsa_cache': (
+            orden.vehiculo.nhtsa_cache
+            if (orden.vehiculo.nhtsa_cache and puede_gestionar_diagnostico_ia(request.user, orden))
+            else None
+        ),
         'ultimo_analisis': (
             orden.analisis_ia.order_by('-creado_en', '-pk').first()
             if puede_ver_diagnostico_ia(request.user, orden)

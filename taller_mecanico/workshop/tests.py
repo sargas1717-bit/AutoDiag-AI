@@ -641,3 +641,63 @@ class HistorialCambioOrdenTests(TestCase):
         self.assertEqual(hv.status_code, 200)
         self.assertContains(hv, self.orden.vehiculo.placa)
         self.assertContains(hv, 'P0300, P0171')
+
+    def test_consultar_nhtsa_recalls_y_fallas_orden(self):
+        from unittest.mock import patch
+
+        self.client.force_login(self.cliente)
+        self.assertEqual(
+            self.client.get(reverse('consultar_nhtsa_orden', args=[self.orden.pk])).status_code,
+            403,
+        )
+
+        self.client.force_login(self.mecanico)
+        with patch(
+            'workshop.vin._get_json_nhtsa',
+            side_effect=[
+                {
+                    'results': [
+                        {
+                            'NHTSACampaignNumber': '21V123000',
+                            'Component': 'FUEL SYSTEM, GASOLINE',
+                            'Summary': 'Fuel pump impeller may fail.',
+                            'Consequence': 'Engine stall.',
+                        }
+                    ]
+                },
+                {
+                    'results': [
+                        {
+                            'components': 'ENGINE',
+                            'summary': 'Rough idle and misfire at cold start.',
+                            'dateOfIncident': '2024-05-01',
+                        }
+                    ]
+                },
+            ],
+        ):
+            resp = self.client.get(reverse('consultar_nhtsa_orden', args=[self.orden.pk]))
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data['ok'])
+        self.assertEqual(data['total_recalls'], 1)
+        self.assertEqual(data['recalls'][0]['campana'], '21V123000')
+        self.assertEqual(data['total_complaints'], 1)
+        self.assertEqual(data['complaints'][0]['componente'], 'Motor')
+
+        # Queda guardado en vehiculo.nhtsa_cache y ?traducir=1 no reconsulta NHTSA
+        self.orden.vehiculo.refresh_from_db()
+        self.assertEqual(self.orden.vehiculo.nhtsa_cache['total_recalls'], 1)
+
+        with patch('workshop.vin._get_json_nhtsa') as mock_nhtsa, patch(
+            'workshop.vin.resumir_nhtsa_espanol', return_value='Resumen en español listo.'
+        ):
+            resp_tr = self.client.get(reverse('consultar_nhtsa_orden', args=[self.orden.pk]), {'traducir': '1'})
+            mock_nhtsa.assert_not_called()
+        self.assertEqual(resp_tr.status_code, 200)
+        self.assertEqual(resp_tr.json()['resumen_es'], 'Resumen en español listo.')
+
+        # También aparece guardado en Hoja de Vida
+        hv = self.client.get(reverse('hoja_vida_vehiculos'), {'q': self.orden.vehiculo.placa})
+        self.assertContains(hv, 'Resumen en español listo.')
+        self.assertContains(hv, '21V123000')

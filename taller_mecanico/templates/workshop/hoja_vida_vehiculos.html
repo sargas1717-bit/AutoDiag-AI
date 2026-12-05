@@ -58,6 +58,27 @@
             <span class="badge">{{ historial_ordenes|length }} visita(s) registrada(s)</span>
         </div>
 
+        {% if vehiculo_seleccionado.nhtsa_cache %}
+            <div style="margin-top: 14px; padding: 14px; border: 1px solid var(--border); border-radius: 14px; background: rgba(15, 23, 42, 0.65);">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    <strong>Boletines NHTSA guardados (Recalls: {{ vehiculo_seleccionado.nhtsa_cache.total_recalls|default:0 }} · Fallas reportadas: {{ vehiculo_seleccionado.nhtsa_cache.total_complaints|default:0 }})</strong>
+                    {% if vehiculo_seleccionado.nhtsa_actualizado_en %}
+                        <span class="help">Actualizado: {{ vehiculo_seleccionado.nhtsa_actualizado_en|date:"d/m/Y H:i" }}</span>
+                    {% endif %}
+                </div>
+                {% if vehiculo_seleccionado.nhtsa_cache.resumen_es %}
+                    <div style="margin-top: 8px; padding: 10px; border-left: 3px solid #f59e0b; background: rgba(245, 158, 11, 0.08); border-radius: 8px; white-space: pre-line;">{{ vehiculo_seleccionado.nhtsa_cache.resumen_es }}</div>
+                {% endif %}
+                {% if vehiculo_seleccionado.nhtsa_cache.recalls %}
+                    <ul style="margin: 8px 0 0 18px; font-size: 0.86rem;">
+                        {% for r in vehiculo_seleccionado.nhtsa_cache.recalls %}
+                            <li><strong>{{ r.componente|default:r.campana }}</strong>{% if r.campana %} [{{ r.campana }}]{% endif %}: {{ r.resumen }}</li>
+                        {% endfor %}
+                    </ul>
+                {% endif %}
+            </div>
+        {% endif %}
+
         {% if historial_ordenes %}
             <div style="display: grid; gap: 16px; margin-top: 18px;">
                 {% for item in historial_ordenes %}

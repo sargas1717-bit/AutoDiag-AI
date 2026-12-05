@@ -46,8 +46,8 @@ SargasMech AI busca reducir ese tiempo de atención con un proceso inteligente q
 - Registro de cliente (o cliente walk-in) y vehículo con **decodificador gratuito de VIN (NHTSA)** para autocompletar marca, modelo, año y motor.
 - Estados de orden con historial de cambios y portal público de seguimiento (`/seguimiento/<token>/`).
 - Asignación de mecánicos, chat de orden, evidencias multimodales y presupuesto interactivo.
-- **Hoja de trabajo interna del mecánico**: checklist rápido (Frenos, Fluidos, Batería, Suspensión, Neumáticos, Motor), **bloque de escáner OBD-II** (códigos DTC y lecturas clave de voltaje, RPM, temperatura y *fuel trim*), notas técnicas internas e **informe técnico de cierre generado con IA** al entregar la orden.
-- **Hoja de vida por placa** (`/workshop/vehiculos/historial/`): buscador por placa, VIN, código DTC (ej. `P0300`), marca o cliente con línea de tiempo histórica de todas las visitas, checklists, lecturas OBD-II, repuestos e informes de cierre.
+- **Hoja de trabajo interna del mecánico**: checklist rápido (Frenos, Fluidos, Batería, Suspensión, Neumáticos, Motor), **bloque de escáner OBD-II** (códigos DTC y lecturas clave de voltaje, RPM, temperatura y *fuel trim*), consulta gratuita de **Recalls y Fallas Comunes NHTSA** (persistida en el vehículo con traducción y resumen en español vía IA bajo demanda), notas técnicas internas e **informe técnico de cierre generado con IA** al entregar la orden.
+- **Hoja de vida por placa** (`/workshop/vehiculos/historial/`): buscador por placa, VIN, código DTC (ej. `P0300`), marca o cliente con línea de tiempo histórica de todas las visitas, boletines NHTSA guardados, checklists, lecturas OBD-II, repuestos e informes de cierre.
 - **Recordatorio de aprobación de presupuesto en 1 clic** para el Asesor (mensaje listo para WhatsApp y envío por correo).
 - Tarjeta de **Acciones** organizada en pasos (*1. Para el cliente* / *2. Expediente del taller*) con ayuda contextual flotante (`?`).
 
@@ -227,6 +227,7 @@ El proyecto cuenta con rutas principales para acceder a los módulos clave:
 /workshop/orden/<id>/                          -> Detalle de orden y hoja de trabajo
 /workshop/orden/<id>/hoja-trabajo/             -> Guardar checklist, OBD-II/DTC y notas internas
 /workshop/orden/<id>/hoja-trabajo/aplicar-ia/  -> Aplicar sugerencias del IA Ayudante en 1 clic
+/workshop/orden/<id>/nhtsa/                    -> Recalls y fallas comunes NHTSA (con cache por vehículo)
 /workshop/orden/<id>/resumen-cierre/           -> Generar informe técnico de cierre IA
 /workshop/orden/<id>/archivar-expediente/      -> Guardar en carpeta de placa y enviar a archivo
 /workshop/orden/<id>/asistente-ia/             -> IA Ayudante conversacional del mecánico
@@ -257,6 +258,12 @@ python manage.py seed_demo
 ```
 
 Credenciales locales de demostración: `admin`, `asesor`, `tecnico` y `cliente`, todas con contraseña `demo12345`.
+
+VINs de prueba para validar el flujo completo (Decodificador NHTSA + Recalls/Fallas):
+- `1HGCM82633A004352` (Honda Accord 2003)
+- `2HGFC2F59JH500001` (Honda Civic 2018)
+- `1FA6P8CF5H5200001` (Ford Mustang 2017)
+- `4T1B11HK5JU000001` (Toyota Camry 2018)
 
 Las órdenes walk-in permiten registrar un cliente sin cuenta indicando nombre y teléfono. Toda orden genera un enlace público `seguimiento/<token>/` que el administrador o asesor puede compartir.
 

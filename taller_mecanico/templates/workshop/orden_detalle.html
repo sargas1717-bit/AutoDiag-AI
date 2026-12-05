@@ -638,6 +638,18 @@
                         <p class="help" style="margin-top: 8px;">Se genera automáticamente al pasar la orden a Entregado (o puedes generarlo ahora con el botón). Queda indexado en la Hoja de Vida del vehículo.</p>
                     {% endif %}
                 </div>
+                <div style="margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border);">
+                    <div class="order-card-head">
+                        <h3 style="margin: 0;">Recalls y Fallas Comunes (NHTSA)</h3>
+                        <button type="button" class="btn secondary" id="btn-nhtsa-lookup">
+                            {% if nhtsa_cache %}Actualizar NHTSA{% else %}Consultar Recalls y Fallas{% endif %}
+                        </button>
+                    </div>
+                    <p class="help" style="margin-top: 6px;">Consulta gratis boletines oficiales de fábrica (recalls) y quejas recurrentes para {{ orden.vehiculo.marca }} {{ orden.vehiculo.modelo }} ({{ orden.vehiculo.anio }}). Queda guardado en la Hoja de Vida.</p>
+                    <div id="nhtsa-results" style="margin-top: 10px;" {% if not nhtsa_cache %}hidden{% endif %}></div>
+                    {% if nhtsa_cache %}{{ nhtsa_cache|json_script:"nhtsa-cache-data" }}{% endif %}
+                </div>
+
                 {% if hoja_trabajo and hoja_trabajo.actualizado_en %}
                     <p class="help" style="margin-top: 10px;">
                         Última actualización: {{ hoja_trabajo.actualizado_en|date:"d/m/Y H:i" }}
@@ -947,6 +959,95 @@
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') closeAllHelpPops(null);
         });
+    })();
+
+    (function () {
+        const btn = document.getElementById('btn-nhtsa-lookup');
+        const box = document.getElementById('nhtsa-results');
+        if (!btn || !box) return;
+
+        function escHtml(s) {
+            return String(s || '').replace(/[&<>"']/g, (c) => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[c]));
+        }
+
+        function renderNhtsaData(data) {
+            box.hidden = false;
+            let html = '<div class="checklist-card">';
+            if (data.resumen_es) {
+                html += '<div style="padding:10px; border-left:3px solid #f59e0b; background:rgba(245,158,11,0.08); border-radius:8px; margin-bottom:10px; white-space:pre-line;">';
+                html += '<strong style="color:#fde68a; display:block; margin-bottom:4px;">Resumen en español (IA)</strong>';
+                html += escHtml(data.resumen_es) + '</div>';
+            } else if ((data.recalls && data.recalls.length) || (data.complaints && data.complaints.length)) {
+                html += '<div style="margin-bottom:8px;"><button type="button" class="btn secondary" id="btn-nhtsa-translate" style="font-size:0.82rem; padding:6px 10px;">Traducir y resumir al español (IA)</button></div>';
+            }
+            html += '<strong>Recalls oficiales (' + data.total_recalls + ')</strong>';
+            if (data.recalls && data.recalls.length) {
+                html += '<ul style="margin:6px 0 10px 18px; font-size:0.85rem;">';
+                data.recalls.forEach((r) => {
+                    html += '<li><strong>' + escHtml(r.componente || r.campana) + '</strong>' +
+                        (r.campana ? ' [' + escHtml(r.campana) + ']' : '') + ': ' +
+                        escHtml(r.resumen) + '</li>';
+                });
+                html += '</ul>';
+            } else {
+                html += '<p class="help">Sin recalls registrados en NHTSA para este modelo/año.</p>';
+            }
+            html += '<strong>Fallas / Quejas reportadas (' + data.total_complaints + ')</strong>';
+            if (data.complaints && data.complaints.length) {
+                html += '<ul style="margin:6px 0 0 18px; font-size:0.85rem;">';
+                data.complaints.forEach((c) => {
+                    html += '<li><strong>' + escHtml(c.componente || 'General') + '</strong>: ' +
+                        escHtml(c.resumen) + '</li>';
+                });
+                html += '</ul>';
+            } else {
+                html += '<p class="help">Sin quejas registradas en NHTSA para este modelo/año.</p>';
+            }
+            html += '</div>';
+            box.innerHTML = html;
+            const trBtn = document.getElementById('btn-nhtsa-translate');
+            if (trBtn) {
+                trBtn.addEventListener('click', () => loadNhtsa(true, false));
+            }
+        }
+
+        async function loadNhtsa(traducir, forzar) {
+            btn.disabled = true;
+            btn.textContent = traducir ? 'Traduciendo con IA...' : 'Consultando NHTSA...';
+            box.hidden = false;
+            if (!traducir) {
+                box.innerHTML = '<p class="help">Buscando recalls y fallas recurrentes...</p>';
+            }
+            try {
+                const params = new URLSearchParams();
+                if (traducir) params.set('traducir', '1');
+                if (forzar) params.set('forzar', '1');
+                const qs = params.toString();
+                const resp = await fetch("{% url 'consultar_nhtsa_orden' orden.pk %}" + (qs ? '?' + qs : ''));
+                const data = await resp.json();
+                if (!data.ok) {
+                    box.innerHTML = '<p class="help">' + escHtml(data.error || 'No se pudo consultar NHTSA.') + '</p>';
+                    return;
+                }
+                renderNhtsaData(data);
+            } catch (e) {
+                box.innerHTML = '<p class="help">Error de conexión con NHTSA.</p>';
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Actualizar NHTSA';
+            }
+        }
+
+        const cachedScript = document.getElementById('nhtsa-cache-data');
+        if (cachedScript) {
+            try {
+                renderNhtsaData(JSON.parse(cachedScript.textContent));
+            } catch (e) {}
+        }
+
+        btn.addEventListener('click', () => loadNhtsa(false, Boolean(cachedScript)));
     })();
 </script>
 

@@ -46,6 +46,8 @@ class Vehiculo(models.Model):
         related_name='vehiculos',
         verbose_name='Cliente',
     )
+    nhtsa_cache = models.JSONField('Cache NHTSA (recalls y fallas)', default=dict, blank=True)
+    nhtsa_actualizado_en = models.DateTimeField('Última consulta NHTSA', null=True, blank=True)
     creado_en = models.DateTimeField('Creado En', auto_now_add=True)
 
     class Meta:
