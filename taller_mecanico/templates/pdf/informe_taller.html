@@ -337,6 +337,10 @@
             <h3>Informe técnico de cierre (IA)</h3>
             <p style="background-color: #fffbeb; border-left: 3pt solid #f59e0b; padding: 8pt 10pt;">{{ hoja_trabajo.resumen_cierre_ia|linebreaksbr }}</p>
         {% endif %}
+        {% if hoja_trabajo and hoja_trabajo.resumen_obd_texto %}
+            <h3>Lecturas de escáner OBD-II</h3>
+            <p>{{ hoja_trabajo.resumen_obd_texto }}</p>
+        {% endif %}
         {% if hoja_trabajo_filas %}
             <table class="table">
                 <thead>

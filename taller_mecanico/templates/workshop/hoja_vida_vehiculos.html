@@ -12,7 +12,7 @@
             name="q"
             list="placas-sugeridas"
             value="{{ q }}"
-            placeholder="Escribe o elige la placa (ej. LEG-000002), marca o cliente..."
+            placeholder="Buscar por placa, VIN, código DTC (ej. P0300), marca o cliente..."
             style="flex: 1 1 280px; border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; font: inherit; background: rgba(15, 23, 42, 0.75); color: #f8fafc;"
         >
         <datalist id="placas-sugeridas">
@@ -85,6 +85,12 @@
                                 · Etiquetas: {% for et in item.orden.etiquetas.all %}{{ et.nombre }}{% if not forloop.last %}, {% endif %}{% endfor %}
                             {% endif %}
                         </p>
+
+                        {% if item.hoja and item.hoja.resumen_obd_texto %}
+                            <p style="margin-top: 10px; font-size: 0.88rem; color: #93c5fd;">
+                                <strong>Escáner OBD-II:</strong> {{ item.hoja.resumen_obd_texto }}
+                            </p>
+                        {% endif %}
 
                         {% if item.hoja and item.hoja.resumen_cierre_ia %}
                             <div style="margin-top: 12px; padding: 12px; border-left: 3px solid #f59e0b; border-radius: 10px; background: rgba(245, 158, 11, 0.08); white-space: pre-line;">

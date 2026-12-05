@@ -564,6 +564,18 @@ def guardar_hoja_trabajo(request, orden_id):
         checklist_nuevo[clave] = {'estado': estado, 'nota': nota}
 
     hoja.checklist = checklist_nuevo
+    hoja.codigos_dtc = ', '.join(
+        c.strip().upper()
+        for c in request.POST.get('codigos_dtc', '').replace(';', ',').split(',')
+        if c.strip()
+    )[:250]
+    hoja.lecturas_obd = {
+        'voltaje': request.POST.get('obd_voltaje', '').strip()[:40],
+        'rpm': request.POST.get('obd_rpm', '').strip()[:40],
+        'temp_refrigerante': request.POST.get('obd_temp_refrigerante', '').strip()[:40],
+        'fuel_trim': request.POST.get('obd_fuel_trim', '').strip()[:60],
+        'mil_encendido': request.POST.get('obd_mil_encendido', '').strip()[:20],
+    }
     hoja.notas_internas = request.POST.get('notas_internas', '').strip()
     hoja.actualizado_por = request.user
     hoja.save()
@@ -748,8 +760,9 @@ def asistente_mecanico_ia(request, orden_id):
     )
     prompt = (
         f'Vehículo: {orden.vehiculo.marca} {orden.vehiculo.modelo} {orden.vehiculo.anio} '
-        f'(Motor: {orden.vehiculo.motor or "N/D"}, {orden.kilometraje_ingreso} km)\n'
+        f'(Motor: {orden.vehiculo.motor or "N/D"}, VIN: {orden.vehiculo.vin or "N/D"}, {orden.kilometraje_ingreso} km)\n'
         f'Síntomas reportados: {sintomas_txt}\n'
+        f'Escáner OBD-II: {hoja.resumen_obd_texto() or "Sin datos OBD-II"}\n'
         f'Diagnóstico previo: {diag_txt}\n'
         f'Checklist actual:\n{checklist_txt}\n'
         f'Notas internas: {(hoja.notas_internas if hoja.notas_internas else "Ninguna")}\n'
@@ -863,6 +876,7 @@ def _generar_resumen_cierre_ia(orden, user=None, forzar=False):
     prompt = (
         f'Orden: {orden.codigo_orden} · Vehículo: {orden.vehiculo} ({orden.vehiculo.placa}, {orden.kilometraje_ingreso} km)\n'
         f'Síntomas de ingreso: {sintomas_txt}\n'
+        f'Escáner OBD-II: {hoja.resumen_obd_texto() or "Sin datos OBD-II"}\n'
         f'Pre-diagnóstico IA: {diag_txt}\n'
         f'Checklist de taller:\n{checklist_txt}\n'
         f'Notas técnicas internas: {hoja.notas_internas or "Ninguna"}\n'
@@ -1039,12 +1053,14 @@ def hoja_vida_vehiculos(request):
     if q:
         vehiculos_qs = vehiculos_qs.filter(
             Q(placa__icontains=q)
+            | Q(vin__icontains=q)
             | Q(marca__icontains=q)
             | Q(modelo__icontains=q)
             | Q(cliente__username__icontains=q)
             | Q(cliente__first_name__icontains=q)
             | Q(cliente__last_name__icontains=q)
-        )
+            | Q(ordenes__hoja_trabajo__codigos_dtc__icontains=q)
+        ).distinct()
     vehiculos = list(vehiculos_qs[:30])
 
     vehiculo_seleccionado = None

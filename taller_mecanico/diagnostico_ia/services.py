@@ -126,10 +126,14 @@ def _prompt_diagnostico(texto, orden):
     datos_vehiculo = (
         f'Marca: {vehiculo.marca}; modelo: {vehiculo.modelo}; año: {vehiculo.anio}; '
         f'motor: {vehiculo.motor or "no indicado"}; '
+        f'VIN: {getattr(vehiculo, "vin", "") or "no indicado"}; '
         f'kilometraje: {orden.kilometraje_ingreso} km.'
     )
+    hoja = getattr(orden, 'hoja_trabajo', None)
+    obd_txt = hoja.resumen_obd_texto() if hoja else ''
+    bloque_obd = f'\n\nDatos de escáner OBD-II:\n{obd_txt}' if obd_txt else ''
     return (
-        f'Datos del vehículo:\n{datos_vehiculo}\n\n'
+        f'Datos del vehículo:\n{datos_vehiculo}{bloque_obd}\n\n'
         f'Síntomas y evidencia reportados:\n{texto or "El cliente no describió síntomas."}'
     )
 

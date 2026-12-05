@@ -577,6 +577,40 @@
                         {% endfor %}
                     </div>
 
+                    <div class="checklist-card" style="margin-top: 16px;">
+                        <strong>Escáner / OBD-II (alimenta Pre-diagnóstico, IA Ayudante y Hoja de Vida)</strong>
+                        <label class="field" style="margin-top: 6px;">
+                            <span>Códigos de falla (DTC)</span>
+                            <input type="text" name="codigos_dtc" value="{% if hoja_trabajo %}{{ hoja_trabajo.codigos_dtc }}{% endif %}" placeholder="Ej. P0300, P0171, C0035">
+                        </label>
+                        <div class="order-edit-grid">
+                            <label class="field">
+                                <span>Voltaje batería</span>
+                                <input type="text" name="obd_voltaje" value="{% if hoja_trabajo and hoja_trabajo.lecturas_obd %}{{ hoja_trabajo.lecturas_obd.voltaje }}{% endif %}" placeholder="12.5V / 14.1V">
+                            </label>
+                            <label class="field">
+                                <span>RPM ralentí (010C)</span>
+                                <input type="text" name="obd_rpm" value="{% if hoja_trabajo and hoja_trabajo.lecturas_obd %}{{ hoja_trabajo.lecturas_obd.rpm }}{% endif %}" placeholder="750 RPM">
+                            </label>
+                            <label class="field">
+                                <span>Temp. refrigerante (0105)</span>
+                                <input type="text" name="obd_temp_refrigerante" value="{% if hoja_trabajo and hoja_trabajo.lecturas_obd %}{{ hoja_trabajo.lecturas_obd.temp_refrigerante }}{% endif %}" placeholder="90 °C">
+                            </label>
+                            <label class="field">
+                                <span>Fuel Trim / Mezcla</span>
+                                <input type="text" name="obd_fuel_trim" value="{% if hoja_trabajo and hoja_trabajo.lecturas_obd %}{{ hoja_trabajo.lecturas_obd.fuel_trim }}{% endif %}" placeholder="STFT +4% / LTFT +18%">
+                            </label>
+                            <label class="field">
+                                <span>Check Engine (MIL)</span>
+                                <select name="obd_mil_encendido">
+                                    <option value="">Sin dato</option>
+                                    <option value="Encendido" {% if hoja_trabajo and hoja_trabajo.lecturas_obd.mil_encendido == 'Encendido' %}selected{% endif %}>Encendido</option>
+                                    <option value="Apagado" {% if hoja_trabajo and hoja_trabajo.lecturas_obd.mil_encendido == 'Apagado' %}selected{% endif %}>Apagado</option>
+                                </select>
+                            </label>
+                        </div>
+                    </div>
+
                     <label class="field" style="margin-top: 16px;">
                         <span>Notas técnicas internas (no visibles al cliente)</span>
                         <textarea name="notas_internas" rows="4" placeholder="Borrador técnico, torque, códigos OBD2, observaciones para el asesor...">{% if hoja_trabajo %}{{ hoja_trabajo.notas_internas }}{% endif %}</textarea>

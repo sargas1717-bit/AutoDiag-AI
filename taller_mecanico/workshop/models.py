@@ -411,6 +411,8 @@ class HojaTrabajoTaller(models.Model):
         verbose_name='Orden',
     )
     checklist = models.JSONField('Checklist de inspección', default=dict, blank=True)
+    codigos_dtc = models.CharField('Códigos OBD-II / DTC', max_length=250, blank=True)
+    lecturas_obd = models.JSONField('Lecturas de escáner OBD-II', default=dict, blank=True)
     notas_internas = models.TextField('Notas técnicas internas', blank=True)
     chat_historial = models.JSONField('Historial del asistente IA', default=list, blank=True)
     memoria_clave = models.TextField('Memoria clave del asistente IA', blank=True)
@@ -458,6 +460,24 @@ class HojaTrabajoTaller(models.Model):
         if not isinstance(self.chat_historial, list):
             return []
         return self.chat_historial[-limite:]
+
+    def resumen_obd_texto(self):
+        partes = []
+        if self.codigos_dtc:
+            partes.append(f'DTC: {self.codigos_dtc}')
+        lect = self.lecturas_obd if isinstance(self.lecturas_obd, dict) else {}
+        etiquetas = [
+            ('voltaje', 'Voltaje'),
+            ('rpm', 'RPM'),
+            ('temp_refrigerante', 'Temp. refrigerante'),
+            ('fuel_trim', 'Fuel Trim'),
+            ('mil_encendido', 'Check Engine (MIL)'),
+        ]
+        for k, lbl in etiquetas:
+            val = (lect.get(k) or '').strip()
+            if val:
+                partes.append(f'{lbl}: {val}')
+        return ' | '.join(partes)
 
     def __str__(self):
         return f'Hoja de trabajo · {self.orden.codigo_orden}'

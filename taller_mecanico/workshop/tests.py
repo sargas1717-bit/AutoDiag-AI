@@ -611,3 +611,33 @@ class HistorialCambioOrdenTests(TestCase):
         self.assertEqual(data['modelo'], 'Civic')
         self.assertEqual(data['anio'], 2018)
         self.assertEqual(data['motor'], '1.5L (4 cil.)')
+
+    def test_hoja_trabajo_obd_dtc_y_busqueda_en_hoja_vida(self):
+        from .models import HojaTrabajoTaller
+
+        self.client.force_login(self.mecanico)
+        resp = self.client.post(
+            reverse('guardar_hoja_trabajo', args=[self.orden.pk]),
+            {
+                'chk_estado_motor': 'ATENCION',
+                'chk_nota_motor': 'Fallo cilindro 2',
+                'codigos_dtc': 'p0300; p0171',
+                'obd_voltaje': '12.6V',
+                'obd_rpm': '780 RPM',
+                'obd_temp_refrigerante': '92 °C',
+                'obd_fuel_trim': 'LTFT +19%',
+                'obd_mil_encendido': 'Encendido',
+                'notas_internas': 'Revisar bobina #2',
+            },
+        )
+        self.assertEqual(resp.status_code, 302)
+        hoja = HojaTrabajoTaller.objects.get(orden=self.orden)
+        self.assertEqual(hoja.codigos_dtc, 'P0300, P0171')
+        self.assertIn('P0300, P0171', hoja.resumen_obd_texto())
+        self.assertIn('LTFT +19%', hoja.resumen_obd_texto())
+
+        # Buscar por código DTC en Hoja de Vida
+        hv = self.client.get(reverse('hoja_vida_vehiculos'), {'q': 'P0300'})
+        self.assertEqual(hv.status_code, 200)
+        self.assertContains(hv, self.orden.vehiculo.placa)
+        self.assertContains(hv, 'P0300, P0171')
