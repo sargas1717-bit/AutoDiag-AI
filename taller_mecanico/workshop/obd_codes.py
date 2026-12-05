@@ -1,4 +1,16 @@
-"""Diccionario local de códigos OBD-II / DTC comunes en español (0 tokens)."""
+"""Diccionario local de códigos OBD-II / DTC en español + catálogo extendido offline (0 tokens)."""
+
+import gzip
+import json
+from functools import lru_cache
+from pathlib import Path
+
+DTC_SISTEMAS = {
+    'P': 'Tren motriz / Motor',
+    'C': 'Chasis / Frenos / Dirección',
+    'B': 'Carrocería / Seguridad',
+    'U': 'Red / Comunicación CAN',
+}
 
 DTC_ES = {
     'P0100': 'Circuito del sensor de flujo de masa de aire (MAF)',
@@ -82,8 +94,58 @@ DTC_ES = {
 }
 
 
+@lru_cache(maxsize=1)
+def _cargar_dtc_extendido():
+    ruta = Path(__file__).resolve().parent / 'data' / 'dtc_catalog.json.gz'
+    if not ruta.exists():
+        return {}
+    try:
+        with gzip.open(ruta, 'rt', encoding='utf-8') as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def info_sistema_dtc(codigo):
+    letra = (codigo or '').strip().upper()[:1]
+    if letra in DTC_SISTEMAS:
+        return letra, DTC_SISTEMAS[letra]
+    return 'X', 'Sistema general'
+
+
+def buscar_dtc(codigo):
+    """Busca un código DTC primero en DTC_ES y luego en el catálogo offline extendido."""
+    cod = (codigo or '').strip().upper()
+    letra, sistema_label = info_sistema_dtc(cod)
+    if cod in DTC_ES:
+        return {
+            'codigo': cod,
+            'descripcion': DTC_ES[cod],
+            'sistema': letra,
+            'sistema_label': sistema_label,
+            'origen': 'es',
+        }
+    extendido = _cargar_dtc_extendido()
+    if cod in extendido:
+        return {
+            'codigo': cod,
+            'descripcion': extendido[cod],
+            'sistema': letra,
+            'sistema_label': sistema_label,
+            'origen': 'catalogo',
+        }
+    return {
+        'codigo': cod,
+        'descripcion': 'Código específico del fabricante o no catalogado localmente',
+        'sistema': letra,
+        'sistema_label': sistema_label,
+        'origen': 'desconocido',
+    }
+
+
 def decodificar_dtcs(codigos_str):
-    """Devuelve lista de dicts {'codigo', 'descripcion'} para los códigos ingresados."""
+    """Devuelve lista de dicts {'codigo', 'descripcion', 'sistema', 'sistema_label', 'origen'}."""
     resultado = []
     vistos = set()
     for raw in (codigos_str or '').replace(';', ',').split(','):
@@ -91,8 +153,5 @@ def decodificar_dtcs(codigos_str):
         if not cod or cod in vistos:
             continue
         vistos.add(cod)
-        resultado.append({
-            'codigo': cod,
-            'descripcion': DTC_ES.get(cod, 'Código específico del fabricante o no catalogado localmente'),
-        })
+        resultado.append(buscar_dtc(cod))
     return resultado

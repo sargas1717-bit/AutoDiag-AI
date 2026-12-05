@@ -5,6 +5,10 @@ from . import views
 urlpatterns = [
     path('vehiculo/nuevo/', views.vehiculo_nueva, name='vehiculo_nueva'),
     path('vehiculo/decodificar-vin/', views.decodificar_vin_api, name='decodificar_vin_api'),
+    path('api/dtc/', views.api_buscar_dtc, name='api_buscar_dtc'),
+    path('api/obd-calc/', views.api_calcular_pid_obd, name='api_calcular_pid_obd'),
+    path('api/obd-mode03/', views.api_decodificar_mode03, name='api_decodificar_mode03'),
+    path('api/youtube-tutorial/', views.api_tutorial_youtube, name='api_tutorial_youtube'),
     path('orden/nueva/', views.orden_nueva, name='orden_nueva'),
     path('orden/<int:orden_id>/editar/', views.editar_orden, name='editar_orden'),
     path('orden/lista/', views.orden_lista, name='orden_lista'),
@@ -50,6 +54,11 @@ urlpatterns = [
         'orden/<int:orden_id>/hoja-trabajo/aplicar-ia/',
         views.aplicar_acciones_hoja_trabajo,
         name='aplicar_acciones_hoja_trabajo',
+    ),
+    path(
+        'orden/<int:orden_id>/hoja-trabajo/agregar-dtc/',
+        views.agregar_dtc_hoja_trabajo,
+        name='agregar_dtc_hoja_trabajo',
     ),
     path(
         'orden/<int:orden_id>/nhtsa/',

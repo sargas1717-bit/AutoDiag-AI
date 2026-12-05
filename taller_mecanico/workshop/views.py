@@ -252,6 +252,107 @@ def decodificar_vin_api(request):
 
 
 @login_required
+def api_buscar_dtc(request):
+    from .obd_codes import decodificar_dtcs
+
+    q = (request.GET.get('q') or '').strip()
+    if not q:
+        return JsonResponse({'ok': True, 'dtcs': []})
+    return JsonResponse({'ok': True, 'dtcs': decodificar_dtcs(q)})
+
+
+@login_required
+@require_http_methods(['GET', 'POST'])
+def api_calcular_pid_obd(request):
+    from .obd_tools import calcular_pid_obd
+
+    if request.method == 'POST':
+        try:
+            payload = json.loads(request.body.decode('utf-8')) if request.body else {}
+        except (ValueError, UnicodeDecodeError):
+            payload = request.POST
+    else:
+        payload = request.GET
+
+    formula = (payload.get('formula') or '').strip()
+    byte_a = (payload.get('byte_a') or '').strip()
+    byte_b = (payload.get('byte_b') or '').strip()
+    byte_c = (payload.get('byte_c') or '').strip()
+    byte_d = (payload.get('byte_d') or '').strip()
+    unidad = (payload.get('unidad') or '').strip()
+
+    try:
+        datos = calcular_pid_obd(formula, byte_a, byte_b, byte_c, byte_d, unidad=unidad)
+    except ValueError as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
+    return JsonResponse(datos)
+
+
+@login_required
+def api_tutorial_youtube(request):
+    from .obd_tools import buscar_tutorial_youtube
+
+    q = (request.GET.get('q') or '').strip()
+    limit_raw = request.GET.get('limit') or '4'
+    limit = int(limit_raw) if str(limit_raw).isdigit() else 4
+    try:
+        datos = buscar_tutorial_youtube(q, limit=limit)
+    except ValueError as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
+    return JsonResponse(datos)
+
+
+@login_required
+def api_decodificar_mode03(request):
+    from .obd_tools import decodificar_trama_mode03
+
+    trama = (request.GET.get('trama') or '').strip()
+    try:
+        datos = decodificar_trama_mode03(trama)
+    except ValueError as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
+    return JsonResponse(datos)
+
+
+@login_required
+@require_http_methods(['POST'])
+def agregar_dtc_hoja_trabajo(request, orden_id):
+    """Agrega un código DTC a HojaTrabajoTaller.codigos_dtc sin sobrescribir los existentes."""
+    orden = get_object_or_404(OrdenFalla, pk=orden_id)
+    if not puede_gestionar_diagnostico_ia(request.user, orden):
+        raise PermissionDenied
+
+    try:
+        payload = json.loads(request.body.decode('utf-8')) if request.body else {}
+    except (ValueError, UnicodeDecodeError):
+        payload = request.POST
+
+    codigo = (payload.get('codigo') or '').strip().upper()
+    if not codigo:
+        return JsonResponse({'ok': False, 'error': 'Código DTC requerido.'}, status=400)
+
+    hoja, _ = HojaTrabajoTaller.objects.get_or_create(orden=orden)
+    existentes = [
+        c.strip().upper()
+        for c in (hoja.codigos_dtc or '').replace(';', ',').split(',')
+        if c.strip()
+    ]
+    agregado = codigo not in existentes
+    if agregado:
+        existentes.append(codigo)
+        hoja.codigos_dtc = ', '.join(existentes)
+        hoja.actualizado_por = request.user
+        hoja.save(update_fields=['codigos_dtc', 'actualizado_por', 'actualizado_en'])
+
+    return JsonResponse({
+        'ok': True,
+        'codigo': codigo,
+        'agregado': agregado,
+        'codigos_dtc': hoja.codigos_dtc,
+    })
+
+
+@login_required
 @require_http_methods(['GET', 'POST'])
 def consultar_nhtsa_orden(request, orden_id):
     """Consulta Recalls oficiales y quejas comunes en NHTSA y los guarda en el vehículo.
@@ -450,6 +551,11 @@ def orden_detalle(request, orden_id):
             else None
         ),
         'dtc_diccionario_es': _dtc_diccionario_si_autorizado(request.user, orden),
+        'obd_pid_presets': (
+            __import__('workshop.obd_tools', fromlist=['OBD_PID_PRESETS']).OBD_PID_PRESETS
+            if puede_gestionar_diagnostico_ia(request.user, orden)
+            else []
+        ),
         'ultimo_analisis': (
             orden.analisis_ia.order_by('-creado_en', '-pk').first()
             if puede_ver_diagnostico_ia(request.user, orden)

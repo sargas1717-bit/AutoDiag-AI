@@ -730,3 +730,86 @@ class HistorialCambioOrdenTests(TestCase):
 
         det_mec = self.client.get(reverse('orden_detalle', args=[self.orden.pk]))
         self.assertContains(det_mec, 'id="dtc-dict-es"')
+        self.assertContains(det_mec, 'data-order-section="obd-herramientas"')
+
+    def test_catalogo_dtc_extendido_wmi_y_obd_tools(self):
+        from unittest.mock import patch
+        from .obd_codes import decodificar_dtcs
+        from .obd_tools import calcular_pid_obd
+        from .vin import decodificar_vin_nhtsa, decodificar_vin_wmi_offline
+
+        dtcs = decodificar_dtcs('P0420, P2000, C0035')
+        self.assertEqual(dtcs[0]['origen'], 'es')
+        self.assertEqual(dtcs[0]['sistema'], 'P')
+        self.assertEqual(dtcs[1]['origen'], 'catalogo')
+        self.assertNotIn('no catalogado', dtcs[1]['descripcion'].lower())
+        self.assertEqual(dtcs[2]['sistema'], 'C')
+
+        wmi = decodificar_vin_wmi_offline('5YJ3E1EA7JF000001')
+        self.assertIsNotNone(wmi)
+        self.assertEqual(wmi['fuente'], 'wmi_offline')
+        self.assertIn('Tesla', wmi['marca'])
+        self.assertEqual(wmi['anio'], 2018)
+
+        with patch('urllib.request.urlopen', side_effect=OSError('403 Forbidden')):
+            fallback = decodificar_vin_nhtsa('5YJ3E1EA7JF000001')
+        self.assertEqual(fallback['fuente'], 'wmi_offline')
+        self.assertIn('Tesla', fallback['marca'])
+
+        rpm = calcular_pid_obd('(A * 256 + B) / 4', '0B', 'B8', unidad='RPM')
+        self.assertTrue(rpm['ok'])
+        self.assertEqual(rpm['resultado'], 750)
+        self.assertEqual(rpm['resultado_texto'], '750 RPM')
+
+        with self.assertRaises(ValueError):
+            calcular_pid_obd("__import__('os').system('echo 1')", '0A')
+
+        self.client.force_login(self.mecanico)
+        r_dtc = self.client.get(reverse('api_buscar_dtc'), {'q': 'P2000'})
+        self.assertEqual(r_dtc.status_code, 200)
+        self.assertEqual(r_dtc.json()['dtcs'][0]['origen'], 'catalogo')
+
+        r_calc = self.client.get(
+            reverse('api_calcular_pid_obd'),
+            {'formula': 'A - 40', 'byte_a': '82', 'unidad': '°C'},
+        )
+        self.assertEqual(r_calc.status_code, 200)
+        self.assertEqual(r_calc.json()['resultado'], 90)
+
+        from .obd_tools import _extraer_videos_yt_initial_data
+        fake_html = (
+            '<script>var ytInitialData = {"contents": ['
+            '{"videoRenderer": {"videoId": "abc123def45", "title": {"runs": [{"text": "P0420 Fix Real Mechanic"}]}, "ownerText": {"runs": [{"text": "Taller Pro"}]}, "lengthText": {"simpleText": "8:15"}}},'
+            '{"videoRenderer": {"videoId": "xyz987uvw65", "title": {"runs": [{"text": "Catalytic Converter Test"}]}, "ownerText": {"runs": [{"text": "AutoLab"}]}, "lengthText": {"simpleText": "11:02"}}}'
+            ']};</script>'
+        )
+        vids = _extraer_videos_yt_initial_data(fake_html, limit=4)
+        self.assertEqual(len(vids), 2)
+        self.assertEqual(vids[0]['titulo'], 'P0420 Fix Real Mechanic')
+        self.assertEqual(vids[1]['canal'], 'AutoLab')
+        self.assertEqual(vids[1]['duracion'], '11:02')
+
+        r_add1 = self.client.post(
+            reverse('agregar_dtc_hoja_trabajo', args=[self.orden.pk]),
+            data='{"codigo": "P0420"}',
+            content_type='application/json',
+        )
+        self.assertEqual(r_add1.status_code, 200)
+        self.assertTrue(r_add1.json()['agregado'])
+        self.assertIn('P0420', r_add1.json()['codigos_dtc'])
+
+        r_add2 = self.client.post(
+            reverse('agregar_dtc_hoja_trabajo', args=[self.orden.pk]),
+            data='{"codigo": "p0420"}',
+            content_type='application/json',
+        )
+        self.assertEqual(r_add2.status_code, 200)
+        self.assertFalse(r_add2.json()['agregado'])
+
+        r_m03 = self.client.get(reverse('api_decodificar_mode03'), {'trama': '43 01 0C 02 34 00 00'})
+        self.assertEqual(r_m03.status_code, 200)
+        self.assertEqual(r_m03.json()['codigos'], ['P010C', 'P0234'])
+
+        r_m03_empty = self.client.get(reverse('api_decodificar_mode03'), {'trama': '43 00 00 00 00'})
+        self.assertEqual(r_m03_empty.status_code, 200)
+        self.assertTrue(r_m03_empty.json()['sin_fallas'])

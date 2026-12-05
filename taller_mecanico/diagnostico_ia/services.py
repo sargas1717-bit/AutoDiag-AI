@@ -117,7 +117,10 @@ INSTRUCCION_DIAGNOSTICO = (
     'ranking}, nivel_riesgo con valor PUEDE_RODAR, PRECAUCION o NO_MOVER_GRUA, y '
     'pruebas_taller_sugeridas como lista de objetos {prueba, procedimiento, '
     'valor_esperado}. Las probabilidades son estimaciones, deben sumar 100 y estar '
-    'ordenadas de mayor a menor. No recomiendes conducir si la seguridad no está clara.'
+    'ordenadas de mayor a menor. Cuando los síntomas sugieran fallas electrónicas o '
+    'existan códigos DTC en el escáner, menciona en causas_probables y '
+    'pruebas_taller_sugeridas los códigos OBD-II/DTC más probables a verificar '
+    '(ej. P0300, P0171, C0035). No recomiendes conducir si la seguridad no está clara.'
 )
 
 

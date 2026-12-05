@@ -1,13 +1,78 @@
 """Decodificador de VIN y consultas NHTSA gratuitas (vPIC, Recalls y Quejas)."""
 
+import gzip
 import json
 import urllib.error
 import urllib.parse
 import urllib.request
+from functools import lru_cache
+from pathlib import Path
+
+_VIN_YEAR_CHARS = 'ABCDEFGHJKLMNPRSTVWXY123456789'
+
+
+@lru_cache(maxsize=1)
+def _cargar_wmi_offline():
+    ruta = Path(__file__).resolve().parent / 'data' / 'wmi_catalog.json.gz'
+    if not ruta.exists():
+        return {}
+    try:
+        with gzip.open(ruta, 'rt', encoding='utf-8') as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _anio_desde_vin(vin_limpio):
+    """Decodifica el año aproximado ISO 3779 desde el carácter 10 del VIN."""
+    if len(vin_limpio) != 17:
+        return None
+    codigo = vin_limpio[9]
+    if codigo not in _VIN_YEAR_CHARS:
+        return None
+    idx = _VIN_YEAR_CHARS.index(codigo)
+    # En Norteamérica/ISO 3779: si posición 7 es letra, ciclo 2010+; si dígito, 1980-2009
+    es_ciclo_moderno = vin_limpio[6].isalpha()
+    base = 2010 if es_ciclo_moderno else 1980
+    anio = base + idx
+    if anio > 2030:
+        anio -= 30
+    return anio
+
+
+def decodificar_vin_wmi_offline(vin):
+    """Decodifica fabricante, país y año aproximado usando el catálogo WMI local."""
+    vin_limpio = (vin or '').strip().upper()
+    if len(vin_limpio) != 17 or not vin_limpio.isalnum():
+        raise ValueError('El VIN debe tener exactamente 17 caracteres alfanuméricos.')
+
+    wmi_map = _cargar_wmi_offline()
+    entrada = wmi_map.get(vin_limpio[:3])
+    if not entrada:
+        return None
+
+    fabricante = (entrada.get('f') or '').title()
+    pais = (entrada.get('p') or '').strip()
+    anio = _anio_desde_vin(vin_limpio)
+    if not fabricante and not pais:
+        return None
+
+    return {
+        'ok': True,
+        'vin': vin_limpio,
+        'marca': fabricante,
+        'modelo': '',
+        'anio': anio,
+        'motor': '',
+        'combustible': '',
+        'pais': pais,
+        'fuente': 'wmi_offline',
+    }
 
 
 def decodificar_vin_nhtsa(vin):
-    """Consulta vpic.nhtsa.dot.gov y devuelve marca, modelo, año y motor."""
+    """Consulta vpic.nhtsa.dot.gov y devuelve marca, modelo, año y motor (con fallback WMI offline)."""
     vin_limpio = (vin or '').strip().upper()
     if len(vin_limpio) != 17 or not vin_limpio.isalnum():
         raise ValueError('El VIN debe tener exactamente 17 caracteres alfanuméricos.')
@@ -18,6 +83,9 @@ def decodificar_vin_nhtsa(vin):
         with urllib.request.urlopen(req, timeout=10) as resp:
             data = json.loads(resp.read().decode('utf-8'))
     except Exception as exc:
+        offline = decodificar_vin_wmi_offline(vin_limpio)
+        if offline:
+            return offline
         raise RuntimeError(f'No se pudo consultar la API de NHTSA: {exc}') from exc
 
     valores = {
@@ -41,6 +109,9 @@ def decodificar_vin_nhtsa(vin):
         motor = f'{cilindros} cil.'
 
     if not any([marca, modelo, anio]):
+        offline = decodificar_vin_wmi_offline(vin_limpio)
+        if offline:
+            return offline
         raise ValueError('La NHTSA no devolvió datos de vehículo para ese VIN.')
 
     return {
@@ -51,6 +122,7 @@ def decodificar_vin_nhtsa(vin):
         'anio': anio,
         'motor': motor,
         'combustible': valores.get('Fuel Type - Primary', ''),
+        'fuente': 'nhtsa',
     }
 
 
