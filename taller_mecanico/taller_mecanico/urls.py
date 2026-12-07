@@ -21,6 +21,7 @@ from django.urls import include, path
 
 from accounts import system_views as accounts_system_views
 from accounts import views as accounts_views
+from distribucion import views as distribucion_views
 from workshop import views as workshop_views
 
 from . import views
@@ -40,6 +41,8 @@ urlpatterns = [
     path('personal/', accounts_views.gestionar_personal, name='gestionar_personal'),
     path('usuarios/', accounts_views.gestionar_usuarios, name='gestionar_usuarios'),
     path('sistema/configuracion/', accounts_system_views.configurar_sistema, name='configurar_sistema'),
+    path('sistema/talleres/', accounts_system_views.gestionar_talleres, name='gestionar_talleres'),
+    path('sistema/seleccionar-taller/', accounts_system_views.seleccionar_taller_activo, name='seleccionar_taller_activo'),
     path('panel/', workshop_views.dashboard, name='dashboard'),
     path('panel/admin/', workshop_views.dashboard_admin, name='dashboard_admin'),
     path('panel/cliente/', workshop_views.dashboard_cliente, name='dashboard_cliente'),
@@ -58,6 +61,11 @@ urlpatterns = [
     path('api/', include('workshop.urls')),
     path('api/diagnostico/', include('diagnostico_ia.urls')),
     path('api/distribucion/', include('distribucion.urls')),
+    path(
+        'webhooks/telegram/<uuid:taller_webhook_token>/',
+        distribucion_views.telegram_webhook_taller,
+        name='webhook_telegram_taller',
+    ),
     path('workshop/', include('workshop.urls')),
     path('store/', include('store.urls')),
 ]
